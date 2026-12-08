@@ -44,7 +44,13 @@ the background at several GB/s and only the visible rows are ever parsed.
 
 ## Installation
 
-Requires a recent stable Rust toolchain ([rustup](https://rustup.rs)).
+**Prebuilt binaries:** every push to `main` builds Windows and Linux binaries – download them from
+the latest [Build run](https://github.com/saschiwy/rlogg/actions/workflows/build.yml) (section
+*Artifacts*, requires a GitHub login). Tagged versions (`v*`) are published as
+[releases](https://github.com/saschiwy/rlogg/releases). The Windows `rlogg.exe` is a single
+file without further dependencies.
+
+**From source:** requires a recent stable Rust toolchain ([rustup](https://rustup.rs)).
 
 ```sh
 git clone https://github.com/saschiwy/rlogg
