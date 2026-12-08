@@ -268,6 +268,17 @@ pub fn builtin_profiles() -> Vec<ProfileDef> {
             ..ProfileDef::default()
         },
         ProfileDef {
+            name: "spdlog".into(),
+            description: "[timestamp] [logger] [level] [Class::method], message (spdlog default)"
+                .into(),
+            regex: format!(
+                r"^\[(?<time>{ISO_TS})\]\s+\[(?<logger>[^\]]+)\]\s+\[(?<level>{LEVELS})\]\s+(?:\[(?<function>[^\]]+)\],?\s+)?(?<message>.*)$"
+            ),
+            timestamp: Some(TimestampDef::default()),
+            multiline: true,
+            ..ProfileDef::default()
+        },
+        ProfileDef {
             name: "Timestamp Level Message".into(),
             description: "Generic: ISO timestamp, level, message (optionally [level], logger:)"
                 .into(),
@@ -467,8 +478,45 @@ mod tests {
             ),
             "Web access log"
         );
+        assert_eq!(
+            detect(
+                "service.log",
+                "[2026-12-08 10:15:00.123] [Router] [info] Router started\n\
+                 [2026-12-08 10:15:01.000] [Sensor] [warning] [Uart::parse], Unexpected frame\n\
+                 Detail: 0x3\n\
+                 [2026-12-08 10:15:02.000] [Sensor] [error] [Comm::sync], Could not connect"
+            ),
+            "spdlog"
+        );
         assert_eq!(detect("a.txt", "hello\nworld"), PLAIN_PROFILE);
         assert_eq!(detect("a.txt", ""), PLAIN_PROFILE);
+    }
+
+    #[test]
+    fn spdlog_columns() {
+        let profiles = compiled_builtins();
+        let p = profiles.iter().find(|p| p.name() == "spdlog").unwrap();
+        let mut cells = vec![];
+        assert!(p.split(
+            "[2026-12-08 10:15:01.000] [Sensor] [warning] [Uart::parse], Bad frame",
+            &mut cells
+        ));
+        assert_eq!(
+            cells,
+            [
+                "2026-12-08 10:15:01.000",
+                "Sensor",
+                "warning",
+                "Uart::parse",
+                "Bad frame"
+            ]
+        );
+        assert!(p.split(
+            "[2026-12-08 10:15:01.000] [Router] [info] Router started",
+            &mut cells
+        ));
+        assert_eq!(cells[3], "");
+        assert_eq!(cells[4], "Router started");
     }
 
     #[test]

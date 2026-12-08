@@ -740,8 +740,10 @@ pub fn default_width(name: &str, kind: ColumnKind) -> f32 {
         ColumnKind::Source => 120.0,
         ColumnKind::Field => match name {
             "time" | "timestamp" | "date" => 212.0,
-            "level" | "severity" | "status" | "pid" | "size" => 64.0,
+            "level" | "severity" => 80.0,
+            "status" | "pid" | "size" => 64.0,
             "thread" | "host" | "process" | "client" | "user" => 110.0,
+            "function" => 180.0,
             "logger" | "category" | "class" | "request" | "referer" | "agent" => 200.0,
             "message" | "msg" => 600.0,
             _ => 140.0,

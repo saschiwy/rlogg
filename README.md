@@ -16,7 +16,7 @@ the background at several GB/s and only the visible rows are ever parsed.
 - **Live tail** – follow growing files, switchable per tab (**● Live / ⏸ Paused**). Truncated and
   rotated files are detected and re-read. Scrolling up stops following, `End` resumes.
 - **Table view** – lines are split into columns by regex **format profiles** with named capture
-  groups. Built-in profiles for Log4j/Logback, generic `timestamp level message`, syslog, web
+  groups. Built-in profiles for Log4j/Logback, spdlog, generic `timestamp level message`, syslog, web
   access logs and more are **auto-detected**. Multi-line records (stack traces) stay together.
 - **Column control** – click a header to sort (asc → desc → off; levels sort by severity, numbers
   numerically), drag headers to reorder, drag edges to resize (double-click to auto-fit),
@@ -166,7 +166,9 @@ docs/               architecture, roadmap, screenshots
 
 Run the checks with `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`
 and `cargo test --workspace`. `cargo run -p rlogg-app --example screenshots -- <dir>` renders the
-real UI headlessly into PNGs (works with a software Vulkan driver such as lavapipe).
+real UI headlessly into PNGs (works with a software Vulkan driver such as lavapipe);
+`cargo run -p rlogg-app --example preview -- out.png my.log --rules my-rules.toml` renders one
+of your own files with extra rule sets.
 
 ## Vibe coded
 
