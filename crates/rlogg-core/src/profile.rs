@@ -49,6 +49,12 @@ pub struct ProfileDef {
     pub timestamp: Option<TimestampDef>,
     /// Lines not matching `regex` belong to the previous record (stack traces etc.).
     pub multiline: bool,
+    /// Preferred column order for new views; columns not listed follow in regex order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub column_order: Vec<String>,
+    /// Columns hidden by default in new views (can be shown via the Columns menu).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<String>,
 }
 
 impl Default for ProfileDef {
@@ -60,6 +66,8 @@ impl Default for ProfileDef {
             regex: String::new(),
             timestamp: None,
             multiline: false,
+            column_order: Vec::new(),
+            hidden: Vec::new(),
         }
     }
 }

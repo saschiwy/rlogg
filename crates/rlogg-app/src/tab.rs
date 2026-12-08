@@ -438,14 +438,43 @@ impl Tab {
             .filter(|c| ds.column_names().contains(&c.name))
             .cloned()
             .collect();
-        for c in ds.columns() {
-            if !out.iter().any(|o| o.name == c.name) {
-                out.push(ColumnState {
+        // defaults for new columns come from the (first) profile
+        let def = ds
+            .members()
+            .first()
+            .map(|m| m.records.profile().def().clone());
+        let order = def
+            .as_ref()
+            .map(|d| d.column_order.clone())
+            .unwrap_or_default();
+        let hidden = def.as_ref().map(|d| d.hidden.clone()).unwrap_or_default();
+        let mut new: Vec<(usize, ColumnState)> = ds
+            .columns()
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !out.iter().any(|o| o.name == c.name))
+            .map(|(i, c)| {
+                let rank = match c.kind {
+                    ColumnKind::Line | ColumnKind::Source => i,
+                    ColumnKind::Field => order
+                        .iter()
+                        .position(|o| *o == c.name)
+                        .map_or(1000 + i, |p| 100 + p),
+                };
+                let state = ColumnState {
                     name: c.name.clone(),
                     width: default_width(&c.name, c.kind),
-                    visible: true,
-                });
-            }
+                    visible: !hidden.contains(&c.name),
+                };
+                (rank, state)
+            })
+            .collect();
+        new.sort_by_key(|(rank, _)| *rank);
+        out.extend(new.into_iter().map(|(_, s)| s));
+        if !out.iter().any(|c| c.visible)
+            && let Some(c) = out.last_mut()
+        {
+            c.visible = true;
         }
         self.columns = out;
     }
@@ -739,7 +768,7 @@ pub fn default_width(name: &str, kind: ColumnKind) -> f32 {
         ColumnKind::Line => 64.0,
         ColumnKind::Source => 120.0,
         ColumnKind::Field => match name {
-            "time" | "timestamp" | "date" => 212.0,
+            "time" | "timestamp" | "date" => 236.0,
             "level" | "severity" => 80.0,
             "status" | "pid" | "size" => 64.0,
             "thread" | "host" | "process" | "client" | "user" => 110.0,

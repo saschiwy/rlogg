@@ -632,6 +632,21 @@ impl ProfilesEditor {
                     ui.label("Multi-line");
                     ui.checkbox(&mut def.multiline, "Lines not matching the regex belong to the previous record");
                     ui.end_row();
+                    let list = |ui: &mut Ui, v: &mut Vec<String>, hint: &str| {
+                        let mut s = v.join(", ");
+                        if ui
+                            .add(egui::TextEdit::singleline(&mut s).desired_width(420.0).hint_text(hint))
+                            .changed()
+                        {
+                            *v = s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+                        }
+                    };
+                    ui.label("Column order");
+                    list(ui, &mut def.column_order, "e.g. time, level, message (default: regex order)");
+                    ui.end_row();
+                    ui.label("Hidden columns");
+                    list(ui, &mut def.hidden, "e.g. host, pid (can be shown via Columns)");
+                    ui.end_row();
                 });
             });
 

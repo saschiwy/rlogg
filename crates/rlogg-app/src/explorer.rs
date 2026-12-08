@@ -400,21 +400,26 @@ fn file_row(
         } else {
             RichText::new(name)
         };
-        let r = ui.add(egui::Button::new(text).frame(false).truncate());
-        let r = r.on_hover_text(format!(
-            "{}\n{}",
-            path.display(),
-            size.map(format_size).unwrap_or_default()
-        ));
-        if r.clicked() {
-            actions.push(ExplorerAction::Open(path.to_path_buf()));
-        }
-        if let Some(s) = size {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        // size first (right-aligned), the name gets the remaining width and is truncated
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(s) = size {
                 ui.label(RichText::new(format_size(s)).size(11.0).color(pal.weak));
-            });
-        }
-        r
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let r = ui.add(egui::Button::new(text).frame(false).truncate());
+                let r = r.on_hover_text(format!(
+                    "{}\n{}",
+                    path.display(),
+                    size.map(format_size).unwrap_or_default()
+                ));
+                if r.clicked() {
+                    actions.push(ExplorerAction::Open(path.to_path_buf()));
+                }
+                r
+            })
+            .inner
+        })
+        .inner
     })
     .inner
 }

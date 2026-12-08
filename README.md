@@ -106,6 +106,8 @@ globs = ["myapp*.log"]          # optional: prefer this profile for matching fil
 # every named group becomes a column
 regex = '^(?<time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) \[(?<level>\w+)\] (?<logger>\S+) - (?<message>.*)$'
 multiline = true                # lines not matching the regex belong to the previous record
+column_order = ["time", "level", "message"]   # optional default order of new views
+hidden = ["logger"]             # optional: hidden by default (Columns menu shows them)
 
 [timestamp]                     # needed for merging files and time sorting
 column = "time"

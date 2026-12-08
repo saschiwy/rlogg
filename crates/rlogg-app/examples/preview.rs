@@ -2,7 +2,7 @@
 //! profiles and highlighters without a display.
 //!
 //! `cargo run -p rlogg-app --example preview -- out.png app.log [more.log…] [--rules my.toml]…
-//!  [--select N] [--light]`
+//!  [--profile my-format.toml]… [--select N] [--light]`
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -20,11 +20,13 @@ fn main() {
     );
     let mut files = Vec::new();
     let mut rules = Vec::new();
+    let mut profiles = Vec::new();
     let mut select = None;
     let mut theme = Theme::Dark;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--rules" => rules.push(PathBuf::from(args.next().expect("--rules <file>"))),
+            "--profile" => profiles.push(PathBuf::from(args.next().expect("--profile <file>"))),
             "--select" => select = args.next().and_then(|s| s.parse::<u64>().ok()),
             "--light" => theme = Theme::Light,
             _ => files.push(PathBuf::from(a)),
@@ -37,6 +39,9 @@ fn main() {
     config.ensure_defaults().unwrap();
     for r in &rules {
         std::fs::copy(r, config.rules_dir().join(r.file_name().unwrap())).unwrap();
+    }
+    for p in &profiles {
+        std::fs::copy(p, config.profiles_dir().join(p.file_name().unwrap())).unwrap();
     }
     save_toml(
         &config.settings_file(),
