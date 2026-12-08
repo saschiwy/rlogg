@@ -164,6 +164,21 @@ impl RecordIndex {
         }
     }
 
+    /// Record containing line `line` (0-based), clamped to the last record.
+    pub fn record_of_line(&self, line: u64) -> u64 {
+        match self.read() {
+            Some(s) if s.starts.is_some() => {
+                let st = s.starts.as_ref().expect("checked");
+                match st.binary_search(&line) {
+                    Ok(i) => i as u64,
+                    Err(0) => 0,
+                    Err(i) => i as u64 - 1,
+                }
+            }
+            _ => line,
+        }
+    }
+
     /// Timestamp of record `r`, or [`NO_TS`].
     pub fn timestamp(&self, r: u64) -> i64 {
         self.read()
@@ -356,6 +371,8 @@ mod tests {
         assert_eq!(idx.record_lines(0), 0..1);
         assert_eq!(idx.record_lines(2), 2..5);
         assert_eq!(idx.records_lines(1, 10), vec![1..2, 2..5, 5..6]);
+        assert_eq!(idx.record_of_line(3), 2);
+        assert_eq!(idx.record_of_line(5), 3);
         assert_eq!(idx.timestamp(0), NO_TS);
         assert!(idx.timestamp(3) > idx.timestamp(2));
 

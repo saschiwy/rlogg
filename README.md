@@ -2,70 +2,54 @@
 
 **A modern, fast log viewer for Windows and Linux, written in Rust.**
 
-> ⚠️ **Status: early planning.** Nothing is implemented yet – this README describes the target.
-> See [`docs/ROADMAP.md`](docs/ROADMAP.md) for progress.
+![Two log files merged by timestamp](docs/screenshots/merged-view.png)
 
 rlogg is built with [egui](https://github.com/emilk/egui) and runs natively on **Windows** and
-**Linux (Wayland and X11)**. It is designed to stay smooth with multi-gigabyte log files.
+**Linux (Wayland and X11)**. It stays smooth with multi-gigabyte log files: files are indexed in
+the background at several GB/s and only the visible rows are ever parsed.
 
-## Features (planned)
+> **Status: early, but usable.** All core features below are implemented and tested. It is
+> vibe coded (see below) – please report anything odd. Progress: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-- **Live tail** – follow growing files, switchable per view; handles truncation and log rotation.
-- **Table view** – split lines into columns using regex format profiles with named capture groups.
-  Multi-line records (e.g. stack traces) stay together.
-- **Column control** – sort by any column; reorder, resize and hide columns.
+## Features
+
+- **Live tail** – follow growing files, switchable per tab (**● Live / ⏸ Paused**). Truncated and
+  rotated files are detected and re-read. Scrolling up stops following, `End` resumes.
+- **Table view** – lines are split into columns by regex **format profiles** with named capture
+  groups. Built-in profiles for Log4j/Logback, generic `timestamp level message`, syslog, web
+  access logs and more are **auto-detected**. Multi-line records (stack traces) stay together.
+- **Column control** – click a header to sort (asc → desc → off; levels sort by severity, numbers
+  numerically), drag headers to reorder, drag edges to resize (double-click to auto-fit),
+  hide/show columns via right-click or the *Columns* menu.
 - **Highlighters** – named, toggleable rule sets: match text or regex, color the whole row or just
-  the match, restrict to a column, or use rules to hide / show only matching lines.
-  Edit them in the app with live preview.
-- **File explorer** – add whole folders (watched, with glob filters like `*.log`) or single files.
-- **Single or merged view** – open one file, or select several and see them **interleaved by
-  timestamp** with a source column and per-file color tags.
-- **Search & filter** – text/regex search, column filters (e.g. level ≥ WARN).
-- **Bookmarks** – mark lines, jump between them, export them.
-- **Session restore** – reopens your workspace, tabs and column layouts.
-- **Encodings** – UTF-8, UTF-16 (BOM detected), Latin-1 / Windows-1252.
-- **Big files** – memory-mapped, indexed in the background, only visible rows are parsed.
+  the match, restrict to a column, bold/italic/underline – or use a rule to **hide** or
+  **show only** matching records. Edited in the app with live preview.
+- **File explorer** – add whole folders (watched, with glob filters like `*.log;*.txt`, optionally
+  recursive) or single files; drag & drop works too.
+- **Single or merged view** – open one file, or tick several and open them **interleaved by
+  timestamp**, with a `source` column and a color tag per file.
+- **Search & filter** – text/regex search with match navigation and markers in the scrollbar,
+  “Filter” mode to show only matches, column filters such as `level ≥ WARN`, and quick actions
+  from the row context menu (“Show only …”, “Hide …”, “Highlight …”).
+- **Bookmarks** – mark lines (`M`, `Ctrl+B` or click the left gutter), jump between them (`F2`),
+  copy or export them.
+- **Details pane** – the complete selected record (e.g. a full stack trace), selectable text.
+- **Session restore** – workspace, tabs, column layouts, filters and bookmarks come back on start.
+- **Encodings** – UTF-8, UTF-16 LE/BE (BOM or heuristic), Windows-1252/Latin-1, switchable per tab.
+- **Themes** – modern dark and light theme, adjustable font size.
 
-## Configuration
+| Search, filter & sort | Highlighter editor |
+|---|---|
+| ![Search and filter](docs/screenshots/search-filter.png) | ![Highlighter editor](docs/screenshots/highlighters.png) |
 
-Configuration is plain TOML, stored in the OS config directory
-(`~/.config/rlogg/` on Linux, `%APPDATA%\rlogg\` on Windows) and reloaded on change.
-
-A format profile might look like this (draft):
-
-```toml
-# profiles/app.toml
-name = "My App"
-match_glob = ["*.log"]
-regex = '^(?<time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) \[(?<level>\w+)\] (?<logger>\S+) - (?<message>.*)$'
-timestamp = { column = "time", format = "%Y-%m-%d %H:%M:%S%.3f" }
-multiline = "continuation"   # lines not matching the regex belong to the previous record
-```
-
-And a highlighter rule set (draft):
-
-```toml
-# rules/levels.toml
-name = "Log levels"
-
-[[rule]]
-match = "ERROR"
-column = "level"
-scope = "row"
-style = { fg = "#ff6b6b", bold = true }
-
-[[rule]]
-regex = 'timeout|refused'
-scope = "match"
-style = { bg = "#5c4a00" }
-```
-
-## Building
+## Installation
 
 Requires a recent stable Rust toolchain ([rustup](https://rustup.rs)).
 
 ```sh
-cargo run -p rlogg-app --release
+git clone https://github.com/saschiwy/rlogg
+cd rlogg
+cargo run --release -p rlogg-app -- /var/log/syslog ~/logs/
 ```
 
 On Linux you need the usual GUI development packages, e.g. on Debian/Ubuntu:
@@ -75,13 +59,111 @@ sudo apt install libxkbcommon-dev libwayland-dev libxcb-render0-dev \
   libxcb-shape0-dev libxcb-xfixes0-dev libgtk-3-dev
 ```
 
+## Usage
+
+```
+rlogg [FILE|FOLDER]...
+```
+
+Files open in tabs, folders are added to the explorer. Without arguments the last session is
+restored. Rendering uses wgpu and falls back to OpenGL; `RLOGG_RENDERER=glow` forces OpenGL.
+`RLOGG_LOG=debug` enables diagnostic output.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| `Ctrl+O` / `Ctrl+W` | Open files / close tab |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next / previous tab |
+| `Ctrl+F` | Search; `Enter` / `Shift+Enter` next / previous match |
+| `F3` / `Shift+F3` | Next / previous match |
+| `Ctrl+T` | Toggle tail (live / paused) |
+| `↑ ↓ PgUp PgDn Home End` | Move selection (`Shift` extends), `End` follows the tail |
+| `Ctrl+C`, `Ctrl+A` | Copy selected lines, select all |
+| `M` or `Ctrl+B` | Toggle bookmark |
+| `F2` / `Shift+F2` | Next / previous bookmark |
+| `Enter` / `Esc` | Toggle / close the details pane |
+| `Ctrl+Plus` / `Ctrl+Minus` | Font size |
+
+## Configuration
+
+Configuration is plain TOML in the OS config directory – `~/.config/rlogg/` on Linux,
+`%APPDATA%\rlogg\config\` on Windows (override with `RLOGG_CONFIG_DIR`). Files are reloaded
+automatically when they change; *Tools → Open config folder* opens the directory.
+
+```
+config.toml        settings (theme, font size, poll interval, default folder glob)
+profiles/*.toml    your format profiles (override built-ins with the same name)
+rules/*.toml       highlighter rule sets
+session.toml       last workspace and tabs (written by rlogg)
+```
+
+A **format profile** (*Tools → Format profiles…* has an editor with live preview):
+
+```toml
+name = "My App"
+globs = ["myapp*.log"]          # optional: prefer this profile for matching file names
+# every named group becomes a column
+regex = '^(?<time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) \[(?<level>\w+)\] (?<logger>\S+) - (?<message>.*)$'
+multiline = true                # lines not matching the regex belong to the previous record
+
+[timestamp]                     # needed for merging files and time sorting
+column = "time"
+format = "auto"                 # ISO-like auto-detection, "epoch_ms", or a chrono format
+                                # such as "%d/%b/%Y:%H:%M:%S %z"
+```
+
+A **highlighter rule set** (*Tools → Highlighters…*):
+
+```toml
+name = "Log levels"
+enabled = true                  # active by default in new tabs
+profiles = []                   # optionally only for these profiles
+
+[[rule]]
+pattern = '^(?:ERROR|FATAL)$'
+regex = true
+column = "level"                # omit to match anywhere in the record
+scope = "row"                   # "row" or "match"
+style = { fg = "#ff6b6b", bold = true }
+
+[[rule]]
+pattern = "timeout"
+scope = "match"
+style = { bg = "#b9770e66" }    # #rrggbbaa
+
+[[rule]]
+pattern = "healthcheck"
+action = "hide"                 # "highlight" (default), "hide" or "show-only"
+```
+
+Rules are evaluated top to bottom: the first matching *row* rule colors the row, *match* rules
+color the matched text.
+
+## Performance
+
+Measured on a generated 2 GB Log4j file (21.7 M lines) on a 32-thread desktop
+(`cargo run --release -p rlogg-core --example bench_index -- big.log 2048`):
+
+| Step | Time |
+|---|---|
+| Line index (file usable) | 0.4 s (≈ 5 GB/s), 168 MB index |
+| Read 60 lines anywhere | < 0.1 ms |
+| Record index (multi-line + timestamps) | 6.7 s, in the background |
+| Search filter over all records | 17 s, partial results appear immediately |
+| Sort 20 M records by level | 15 s |
+
 ## Project layout
 
 ```
-crates/rlogg-core   GUI-independent logic (indexing, tail, parsing, merging, highlighting)
+crates/rlogg-core   GUI-independent logic (indexing, tail, profiles, merge, rules, filters)
 crates/rlogg-app    egui/eframe desktop app, binary `rlogg`
-docs/               architecture and roadmap
+docs/               architecture, roadmap, screenshots
 ```
+
+Run the checks with `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`
+and `cargo test --workspace`. `cargo run -p rlogg-app --example screenshots -- <dir>` renders the
+real UI headlessly into PNGs (works with a software Vulkan driver such as lavapipe).
 
 ## Vibe coded
 

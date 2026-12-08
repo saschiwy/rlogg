@@ -6,7 +6,7 @@ This file is the single source of truth; `CLAUDE.md` only imports it.
 ## Project in one paragraph
 
 rlogg is a modern, fast, cross-platform (Windows, Linux X11 + Wayland) desktop log viewer written
-in Rust with **egui/eframe**. It opens many log files at once (file explorer with watched folders),
+in Rust with **egui/eframe 0.38**. It opens many log files at once (file explorer with watched folders),
 tails them live, parses lines into table columns via **regex format profiles**, highlights them with
 configurable **rule sets**, and can show a selection of files **merged chronologically by timestamp**.
 It must stay smooth with **multi-GB files**. The project is openly *vibe coded*: agents write most
@@ -44,13 +44,13 @@ docs/           architecture, roadmap, config reference
    Anything testable without a window belongs in core.
 2. **Never block the UI thread.** File I/O, indexing, regex over many lines, merging and sorting run
    on background workers; the UI receives results via channels and calls `ctx.request_repaint()`.
-3. **Never load a whole file into memory.** Use memory-mapped files + line-offset index. Parse and
-   highlight lazily – only the rows that are visible (plus a small cache).
-4. **Virtualized rendering only.** Tables/lists render only visible rows (`show_rows`-style APIs).
-   Assume 50 million rows.
-5. **No `unsafe`** (workspace lint `unsafe_code = "deny"`). The one expected exception is the mmap
-   call in `rlogg-core::source`; it needs an explicit `#[allow]`, a `// SAFETY:` comment and must
-   handle files that shrink/truncate while mapped.
+3. **Never load a whole file into memory.** Use the line-offset index and positioned reads
+   (`Source::read_lines*`). Parse and highlight lazily – only the visible rows (plus a cache).
+4. **Virtualized rendering only.** Tables/lists render only visible rows. Assume 50 million rows;
+   don't use egui `ScrollArea` for the log table (f32 precision) – see `table.rs`.
+5. **No `unsafe`** (workspace lint `unsafe_code = "deny"`). mmap was deliberately rejected
+   (ARCHITECTURE D4). Note that `std::env::set_var` is `unsafe` in edition 2024 – pass config
+   (e.g. `ConfigPaths`) explicitly instead.
 6. **No panics on user data.** Malformed lines, invalid UTF-8, broken regexes, deleted or rotated
    files are normal – handle them gracefully. `unwrap`/`expect` only for true invariants.
 7. **Cross-platform.** No OS-specific paths or APIs without a `cfg` alternative for the other
@@ -73,6 +73,14 @@ docs/           architecture, roadmap, config reference
 - Comments explain *why*, not *what*. Public core items get doc comments.
 - All code, comments, docs and commit messages in **English**.
 
+## egui 0.38 notes
+
+The egui API changes often; check the sources in `~/.cargo/registry/src/*/egui-0.38*/` instead of
+relying on memory. In 0.38: `App::ui(&mut self, ui, frame)`, `egui::Panel::left/top/bottom(..)
+.show(ui, ..)`, `CentralPanel::no_frame()`, `Id::unique(..)` (not `Id::new`), `ui.close()` in
+menus, `ctx.global_style()`. Only bundled fonts are used – every non-ASCII character in UI strings
+must be covered (test `crates/rlogg-app/tests/glyphs.rs`; `×` instead of `✕` etc.).
+
 ## Testing
 
 - Core logic is covered by unit tests next to the code and integration tests in
@@ -81,7 +89,12 @@ docs/           architecture, roadmap, config reference
   very long lines, file truncated/rotated during tail, lines without timestamp in merged view.
 - Large-file performance: generate test files at runtime (do not commit big files); benchmarks
   go in `crates/rlogg-core/benches/` when needed.
-- UI code is kept thin so it barely needs tests; verify UI changes by running the app.
+- UI behaviour is tested headlessly with `egui_kittest` in `crates/rlogg-app/tests/` (no GPU).
+- **Look at UI changes**: `cargo run -p rlogg-app --example screenshots -- <dir>` drives the real
+  app through several scenarios and writes PNGs (needs a Vulkan driver; lavapipe works:
+  `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`). Inspect them before declaring UI work
+  done, and refresh `docs/screenshots/` when the look changes.
+- Performance: `cargo run --release -p rlogg-core --example bench_index -- <file> [size_mb]`.
 
 ## Git workflow
 

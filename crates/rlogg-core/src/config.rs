@@ -348,6 +348,30 @@ mod tests {
     }
 
     #[test]
+    fn readme_examples_parse() {
+        let readme = include_str!("../../../README.md");
+        let blocks: Vec<&str> = readme
+            .split("```toml")
+            .skip(1)
+            .map(|b| b.split("```").next().unwrap_or(""))
+            .collect();
+        assert!(blocks.len() >= 2, "README has TOML examples");
+        for block in blocks {
+            if block.contains("[[rule]]") {
+                let set: RuleSetDef = toml::from_str(block).expect("rule set example parses");
+                assert!(!set.rules.is_empty(), "rule set example has rules");
+                let h =
+                    crate::highlight::Highlighter::new([&set], &["level".into(), "message".into()]);
+                assert!(h.errors.is_empty(), "{:?}", h.errors);
+            } else {
+                let def: ProfileDef = toml::from_str(block).expect("profile example parses");
+                let p = crate::profile::Profile::compile(def).expect("profile example compiles");
+                assert!(p.timestamp_column().is_some());
+            }
+        }
+    }
+
+    #[test]
     fn file_names() {
         assert_eq!(file_name_for("Log levels"), "log-levels.toml");
         assert_eq!(file_name_for("a/b\\c"), "a-b-c.toml");

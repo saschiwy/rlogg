@@ -1,121 +1,133 @@
 # rlogg Architecture
 
-Status: **design only – nothing implemented yet.** This document describes the intended design;
-update it when reality diverges.
+This document describes the design as implemented. Update it when the design changes.
 
 ## Goals
 
 | Requirement | Design answer |
 |---|---|
-| Windows + Linux (X11 & Wayland) | egui/eframe (winit + wgpu/glow), both `x11` and `wayland` features enabled |
-| Multi-GB files | mmap + line-offset index, lazy parsing, virtualized rendering |
-| Switchable tail | file watcher (`notify`) + polling fallback, per-View toggle |
-| Configurable highlighters | named RuleSets of regex/text Rules with styles, in-app editor |
-| Table view | regex format Profiles with named capture groups → Columns |
-| Sorting & column config | per-View column layout (order, width, visibility) + sort key |
-| Multiple files, file explorer | Workspace sidebar: watched folders + individually opened files |
-| Single or combined view | View over one Source or a MergedView over several, interleaved by timestamp |
+| Windows + Linux (X11 & Wayland) | egui/eframe (winit; wgpu renderer with OpenGL fallback), `x11` + `wayland` features |
+| Multi-GB files | line-offset index built in the background, positioned reads, lazy parsing, own virtualized table |
+| Switchable tail | polling of the open file handle; per-tab live/paused |
+| Configurable highlighters | named rule sets of text/regex rules with styles or filter actions, in-app editor |
+| Table view | regex format profiles with named capture groups → columns |
+| Sorting & column config | per-tab column layout (order, width, visibility) and sort key |
+| Multiple files, file explorer | explorer side panel: watched folders + individually opened files |
+| Single or combined view | a tab shows one source or several merged by timestamp |
 
 ## Domain terms
 
-- **Source** – one log file on disk: path, mmap, encoding, `LineIndex`, tail state.
-- **LineIndex** – vector of byte offsets of line starts; built in background chunks, extended on
-  append, rebuilt on truncation/rotation.
-- **Profile** – a log format: name, file match (glob and/or first-line regex), a line regex with
-  named capture groups, timestamp column + format, multi-line continuation rule
-  (e.g. lines not matching the regex belong to the previous record, for stack traces).
-- **Record** – one logical log entry (one or more physical lines) parsed into column values.
-- **Column** – a named capture group; `ColumnLayout` = order, width, visibility, per View.
-- **Rule** – match (text or regex, case-sensitivity, optional column restriction) + action
-  (style: fg/bg/bold/italic, scope: row or match) or filter action (hide / show-only).
-- **RuleSet** – named, toggleable list of Rules; can be bound to Profiles.
-- **View** – what a tab shows: one Source or a MergedView, with Profile, ColumnLayout, sort,
-  active RuleSets, filters, search, bookmarks and tail on/off.
-- **MergedView** – k-way merge of several Sources by parsed timestamp, with a virtual
-  `source` column and per-source color tag.
-- **Workspace** – the file explorer content: watched folders (with glob filter, e.g. `*.log`)
-  and individually opened files.
+- **Source** – one log file: path, open handle, encoding, `LineIndex`, tail state.
+- **LineIndex** – byte offsets of all line starts (8 bytes per line); extended on append,
+  rebuilt on truncation, rotation or encoding change (the source *generation* increments).
+- **Profile** – a log format: name, optional file globs, a line regex with named groups,
+  optional timestamp column + format, multi-line flag.
+- **RecordIndex** – records of a source under a profile: start line and timestamp per record.
+  Profiles without multi-line and timestamps use an *identity* index (record = line, no work).
+- **Record** – one logical entry (one or more lines) with cell values per column.
+- **Dataset** – what a tab shows: one source, or several merged; defines the columns
+  (`line`, `source` for merged views, then the union of profile columns).
+- **MergeIndex** – k-way merge of several record indexes by timestamp.
+- **Rule / RuleSet** – match (text or regex, case, optional column) plus a style
+  (row or match scope) or a filter action (hide / show only).
+- **Query / RowsWorker** – filters, search and sort of a tab, computed in the background.
+- **Tab** – UI state of one view: dataset, query, column layout, selection, bookmarks, tail.
+- **Workspace / Explorer** – watched folders and opened files.
 
-## Crates
-
-```
-rlogg-core  (no GUI deps)
-  source     mmap, encoding detection (BOM → UTF-16, else UTF-8 lossy; manual override Latin-1/
-             Windows-1252), LineIndex, record boundaries
-  tail       watcher + polling, append / truncate / rotate detection, events to subscribers
-  profile    Profile definitions, compiled regexes, auto-selection, timestamp parsing
-  merge      MergedView index: sorted (source, record) references, incremental on append
-  highlight  Rule / RuleSet evaluation for a record → styled spans
-  filter     search (text/regex, next/prev) and filter evaluation → filtered row index
-  sort       sorted row index by column (background, cancellable)
-  config     TOML config, hot reload, session state
-rlogg-app   (egui/eframe)
-  explorer   Workspace sidebar, checkboxes to select files for a merged view
-  tabs       one tab per View
-  table      virtualized table, column drag/resize/hide, header sort
-  raw        raw text mode (no profile) with highlighting
-  editors    Profile and RuleSet editors with live preview
-  search     search / filter bar, bookmarks panel
-  theme      modern dark/light theme
-```
-
-## Data flow
+## Crates and modules
 
 ```
-disk ──mmap──▶ Source ──▶ LineIndex ──▶ (Profile) Records ──▶ Filter/Sort/Merge row index
-                 ▲                                                 │
-              tail events                                          ▼
-                                       UI asks for rows [a..b] ◀── View
-                                       → parse + highlight only those rows (LRU cache)
+rlogg-core  (no GUI dependencies, fully unit tested)
+  encoding   encoding detection/decoding, encoding-aware newline scanner
+  source     Source + LineIndex, background indexing thread, tail (append/truncate/rotate)
+  time       timestamp parsing (auto ISO-like, strftime via chrono, epoch)
+  profile    ProfileDef/Profile, built-in profiles, auto-detection
+  records    RecordIndex (multi-line grouping, timestamps; parallel regex scan)
+  merge      MergeIndex (k-way merge, incremental on in-order appends)
+  dataset    Dataset, columns, fetching records for display or scans
+  highlight  rules, rule sets, Highlighter (row style, match spans, filter rules)
+  filter     column filters (level-aware ≥/≤), search spec, sort keys
+  rows       RowsWorker: background filter/search/sort, incremental while tailing
+  config     TOML config, settings, session state, hot-reload fingerprints
+  workspace  folder scanning with globs
+
+rlogg-app   (egui/eframe; lib + `rlogg` binary)
+  app        menu, tab bar, explorer panel, editors, session save/restore, drag & drop
+  library    settings, profiles, rule sets, registry of shared sources/record indexes
+  tab        Tab model: dataset building, query updates, row cache, selection, bookmarks
+  table      the virtualized table widget (header, rows, scrollbars, interactions)
+  view       toolbar, search/filter bar, details pane, status bar, keyboard handling
+  explorer   explorer panel + background folder scanner
+  editors    highlighter and profile editor windows
+  theme      dark/light visuals, palette, fonts
 ```
 
-- Every View owns a **row index** (`Vec<RowRef>`) that maps visible row numbers to
-  `(source_id, record_no)`. Filtering, sorting and merging just produce a new row index;
-  the underlying data is never copied.
-- Expensive operations (indexing, filtering, sorting, merging) run in **background workers**
-  with progress reporting and cancellation (a new request cancels the stale one).
-- The UI renders only visible rows and requests them from core; parsed/highlighted rows are cached
-  in a bounded LRU cache per View.
-- **Tail**: on append, the LineIndex is extended, new records are appended to row indexes
-  (merged/sorted views insert incrementally), and if "follow" is on, the view scrolls to the end.
-  Truncation or rotation (inode/size change) triggers a re-index.
+## Threads and data flow
+
+```
+           ┌──────── per Source ────────┐   ┌──── per (Source, Profile) ────┐
+ disk ───▶ │ indexer/tail thread        │──▶│ record thread (parallel scan) │──┐
+           │ LineIndex, generation      │   │ record starts, timestamps     │  │
+           └────────────────────────────┘   └───────────────────────────────┘  │
+                                                                               ▼
+                                 ┌──── per merged tab ────┐     ┌──── per tab ────┐
+                                 │ merge thread (k-way)   │ ──▶ │ RowsWorker      │
+                                 └────────────────────────┘     │ filter/search/  │
+                                                                │ sort → row list │
+                                                                └────────┬────────┘
+ UI thread: each frame asks for the visible rows [a..b] ─────────────────┘
+            → fetch + split + highlight only those (cached per tab)
+```
+
+- Workers communicate through `RwLock`/`Mutex` snapshots and wake the UI with a `Notifier`
+  (`ctx.request_repaint()`); the UI never blocks on long work.
+- Workers hold only weak references (or a stop flag) and end when their owner is dropped.
+- Sources and record indexes are shared between tabs through the `Library` registry.
+- A tab's row list holds packed `(member, record)` references (8 bytes each); filtering,
+  sorting and merging never copy text. Search hits are view positions.
+- **Tail**: the source thread polls the handle's size (default every 250 ms) and the path's
+  identity (every second). Appends extend the index; workers pick up new records incrementally.
+  A paused tab freezes its visible row count.
+
+## The table widget
+
+egui's `ScrollArea` uses `f32` offsets, which loses precision beyond a few million rows. The table
+therefore keeps its scroll position as a fractional row index (`f64`), paints only the visible
+rows with its own painter calls and draws its own scrollbars, which also show search-hit and
+bookmark markers. Column headers handle sort clicks, drag-to-reorder, resize and auto-fit.
 
 ## Configuration
 
-TOML files in the OS config dir (`directories` crate):
-Linux `~/.config/rlogg/`, Windows `%APPDATA%\rlogg\`.
-
-```
-config.toml        general settings, theme, defaults
-profiles/*.toml    format profiles
-rules/*.toml       highlighter rule sets
-session.toml       last workspace, open tabs, column layouts (written by the app)
-```
-
-Files are hot-reloaded on change. An optional project-local `.rlogg.toml` in a watched folder can
-add profiles/rule sets for that folder.
+TOML files in the OS config dir (`directories` crate), overridable with `RLOGG_CONFIG_DIR`:
+`config.toml`, `profiles/*.toml`, `rules/*.toml`, `session.toml`. The app polls directory
+fingerprints every two seconds and reloads changed profiles and rule sets. All config structs use
+`#[serde(default)]` so missing or unknown fields never break loading. The README's TOML
+examples are parsed by a unit test.
 
 ## Decisions
 
 | # | Decision | Reason |
 |---|---|---|
-| D1 | egui/eframe | immediate mode suits huge virtualized tables; pure Rust; native on all targets; easy to iterate |
-| D2 | Regex Profiles with named groups | flexible enough for nearly every text log; JSON/CSV can come later as additional Profile kinds |
-| D3 | Merge by timestamp | the main use case for viewing several files together; records without a timestamp inherit the previous one |
-| D4 | mmap + offset index, lazy parsing | multi-GB files without RAM explosion |
-| D5 | Core/app workspace split | testable core, clear boundaries for agents |
-| D6 | TOML config in OS config dir | human-editable, shareable, diffable |
-| D7 | Encoding: UTF-8 lossy, BOM-based UTF-16, manual Latin-1/1252 override | covers Linux and typical Windows logs |
+| D1 | egui/eframe | immediate mode suits huge virtualized tables; pure Rust; native on all targets |
+| D2 | Regex profiles with named groups, auto-detected | flexible for nearly every text log; JSON/CSV can be added as profile kinds |
+| D3 | Merge by timestamp; records without one inherit the previous | main use case for multiple files |
+| D4 | Positioned reads (`pread`/`seek_read`) instead of mmap | as fast for visible rows, no `unsafe`, no SIGBUS when a mapped file is truncated, works with growing files |
+| D5 | Core/app workspace split, app as lib + bin | testable core; headless UI tests and screenshots |
+| D6 | TOML config in the OS config dir | human-editable, shareable, diffable |
+| D7 | Encoding: UTF-8 lossy, UTF-16 by BOM or zero-byte heuristic, Windows-1252 fallback | covers Linux and typical Windows logs |
+| D8 | Tail by polling instead of file-system events | reliable for appends on Windows and network shares, simple; cost is negligible |
+| D9 | Own table widget instead of `egui_extras` | f64 scrolling for 50 M+ rows, column drag & drop, scrollbar markers |
+| D10 | Bundled fonts only (+ Hack as proportional fallback), glyph coverage test | identical look on all platforms, no "tofu" boxes |
 
-## Planned dependencies (verify latest versions when adding)
+## Known limitations
 
-`eframe`/`egui`, `egui_extras` (or `egui_table`) – UI · `memmap2` – mmap · `notify` – file watching ·
-`regex` – matching · `serde` + `toml` – config · `directories` – config paths ·
-`encoding_rs` – encodings · `jiff` or `chrono` – timestamps · `rfd` – native file dialogs ·
-`crossbeam-channel` – worker communication · `thiserror`, `anyhow` – errors · `tracing` – logging ·
-`globset` – folder filters.
+- The line index uses 8 bytes per line (≈ 170 MB for 20 M lines).
+- Sorting keeps one key per record in memory; very large sorts are slow (15 s / 20 M records).
+- Search/filter of multi-GB files takes seconds (≈ 120 MB/s); results stream in while scanning.
+- Merging waits until all files are indexed; out-of-order appends trigger a full re-merge.
+- Some widgets lack accessibility labels (the headless screenshot harness disables that check).
 
 ## Out of scope for v1
 
-Remote sources (SSH, journald, Docker), compressed files (.gz/.zst), JSON/CSV profiles, plugins,
-editing log files.
+Remote sources (SSH, journald, Docker), compressed files (.gz/.zst), JSON/CSV profiles,
+plugins, editing log files.

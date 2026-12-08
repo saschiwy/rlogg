@@ -16,7 +16,9 @@ rlogg-core = { path = "crates/rlogg-core" }
 anyhow = "1.0"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 directories = "6.0"
-eframe = "0.38"
+eframe = { version = "0.38", features = ["glow"] }
+egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
+egui_kittest = { version = "0.38", features = ["eframe", "wgpu", "snapshot"] }
 encoding_rs = "0.8"
 globset = "0.4"
 memchr = "2.8"
