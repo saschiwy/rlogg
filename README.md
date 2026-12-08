@@ -152,6 +152,9 @@ Measured on a generated 2 GB Log4j file (21.7 M lines) on a 32-thread desktop
 | Record index (multi-line + timestamps) | 6.7 s, in the background |
 | Search filter over all records | 17 s, partial results appear immediately |
 | Sort 20 M records by level | 15 s |
+| UI frame time during all of the above | median < 1 ms, max 33 ms |
+
+The UI frame times come from `cargo run --release -p rlogg-app --example bench_ui -- big.log`.
 
 ## Project layout
 

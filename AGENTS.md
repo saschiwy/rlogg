@@ -94,7 +94,10 @@ must be covered (test `crates/rlogg-app/tests/glyphs.rs`; `×` instead of `✕` 
   app through several scenarios and writes PNGs (needs a Vulkan driver; lavapipe works:
   `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`). Inspect them before declaring UI work
   done, and refresh `docs/screenshots/` when the look changes.
-- Performance: `cargo run --release -p rlogg-core --example bench_index -- <file> [size_mb]`.
+- Performance: `cargo run --release -p rlogg-core --example bench_index -- <file> [size_mb]`
+  (generates the file if missing) and UI frame times with
+  `cargo run --release -p rlogg-app --example bench_ui -- <file>`. Frames must stay well below
+  16 ms while background work runs.
 
 ## Git workflow
 

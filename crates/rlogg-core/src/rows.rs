@@ -114,29 +114,53 @@ impl RowsResult {
         }
     }
 
-    /// View position of a row, if visible (linear search for filtered views).
+    /// View position of a row, if visible (linear search for filtered or merged views).
     pub fn position_of(&self, dataset: &Dataset, row: RowRef) -> Option<u64> {
+        self.positions_of(dataset, &[row])[0]
+    }
+
+    /// View positions of several rows in one pass over the rows.
+    pub fn positions_of(&self, dataset: &Dataset, wanted: &[RowRef]) -> Vec<Option<u64>> {
+        let mut out = vec![None; wanted.len()];
+        if wanted.is_empty() {
+            return out;
+        }
+        if self.rows.is_none() && !dataset.is_merged() {
+            let len = dataset.len();
+            for (o, r) in out.iter_mut().zip(wanted) {
+                *o = (r.record < len).then_some(r.record);
+            }
+            return out;
+        }
+        let index: std::collections::HashMap<u64, usize> = wanted
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (pack(r.member, r.record), i))
+            .collect();
+        let mut found = 0;
+        let mut visit = |pos: u64, packed: u64| {
+            if let Some(&i) = index.get(&packed)
+                && out[i].is_none()
+            {
+                out[i] = Some(pos);
+                found += 1;
+            }
+        };
         match &self.rows {
-            None => {
-                if dataset.is_merged() {
-                    let mut pos = None;
-                    let mut i = 0u64;
-                    dataset.for_each_row_from(0, |r| {
-                        if pos.is_none() && r == row {
-                            pos = Some(i);
-                        }
-                        i += 1;
-                    });
-                    pos
-                } else {
-                    (row.record < dataset.len()).then_some(row.record)
+            Some(rows) => {
+                for (pos, &v) in rows.iter().enumerate() {
+                    visit(pos as u64, v);
                 }
             }
-            Some(rows) => {
-                let packed = pack(row.member, row.record);
-                rows.iter().position(|&v| v == packed).map(|p| p as u64)
+            None => {
+                let mut pos = 0u64;
+                dataset.for_each_row_from(0, |r| {
+                    visit(pos, pack(r.member, r.record));
+                    pos += 1;
+                });
             }
         }
+        out
     }
 }
 
@@ -574,6 +598,12 @@ mod tests {
         w.set_query(1, Arc::new(q));
         wait(|| w.result().query_id == 1 && w.result().complete);
         assert_eq!(messages(&ds, &w.result()), vec!["a", "b"]);
+        // "a" is record 1, "b" record 2, "c" (record 0) is filtered out
+        let r = |record| RowRef { member: 0, record };
+        assert_eq!(
+            w.result().positions_of(&ds, &[r(2), r(0), r(1)]),
+            vec![Some(1), None, Some(0)]
+        );
 
         // sort by time descending + search
         let q = Query {

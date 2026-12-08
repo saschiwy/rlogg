@@ -519,12 +519,20 @@ fn status_bar(ui: &mut Ui, tab: &mut Tab, pal: &Palette) {
                         .desired_width(120.0)
                         .text(RichText::new("indexing").size(11.0)),
                 );
-            } else if !tab.result.complete {
+            } else if tab.is_busy() {
+                let label = if tab.sort.is_some() {
+                    "sorting"
+                } else {
+                    "filtering"
+                };
                 ui.add(
                     egui::ProgressBar::new(tab.result.progress)
                         .desired_width(120.0)
-                        .text(RichText::new("filtering").size(11.0)),
+                        .animate(true)
+                        .text(RichText::new(label).size(11.0)),
                 );
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(200));
             }
         }
         for (s, i) in tab.sources.iter().zip(&infos) {

@@ -11,7 +11,7 @@ use rlogg_core::config::{BookmarkState, ColumnState, TabState};
 use rlogg_core::dataset::{ColumnKind, Dataset, Record, RowRef};
 use rlogg_core::encoding::Encoding;
 use rlogg_core::filter::{ColumnFilter, CompiledFilter, SearchSpec};
-use rlogg_core::highlight::{Highlighter, RecordText, Style};
+use rlogg_core::highlight::{Highlighter, RecordText, RuleAction, RuleDef, RuleSetDef, Style};
 use rlogg_core::profile::{Profile, detect_profile};
 use rlogg_core::rows::{Query, RowsResult, RowsWorker, SortSpec};
 use rlogg_core::source::Source;
@@ -59,14 +59,17 @@ pub struct Ready {
 
 #[derive(Debug, Clone, PartialEq)]
 struct QueryKey {
-    rules_generation: u64,
-    rule_sets: Vec<String>,
+    /// Only filter rules affect the rows; style changes must not re-scan files.
+    filter_rules: Vec<RuleDef>,
     filters: Vec<ColumnFilter>,
     search: SearchSpec,
     search_filters: bool,
     sort: Option<(String, bool)>,
     dataset: usize,
 }
+
+/// Identifies a state of rows + bookmarks for caching bookmark positions.
+type BookmarkKey = (usize, u64, u64, u64);
 
 static NEXT_TAB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -100,6 +103,8 @@ pub struct Tab {
     pub table: TableState,
     pub show_detail: bool,
     pub highlighter: Arc<Highlighter>,
+    highlighter_key: Option<(u64, Vec<String>, usize)>,
+    bookmark_cache: std::cell::RefCell<Option<(BookmarkKey, Vec<u64>)>>,
     query_key: Option<QueryKey>,
     query_id: u64,
     cache: HashMap<RowRef, Arc<CachedRow>>,
@@ -142,6 +147,8 @@ impl Tab {
             },
             show_detail: false,
             highlighter: Arc::new(Highlighter::default()),
+            highlighter_key: None,
+            bookmark_cache: std::cell::RefCell::new(None),
             query_key: None,
             query_id: 0,
             cache: HashMap::new(),
@@ -255,9 +262,32 @@ impl Tab {
         }
 
         let active = self.active_rule_sets(lib);
+        let active_sets: Vec<&RuleSetDef> = lib
+            .rule_sets
+            .iter()
+            .filter(|r| active.contains(&r.def.name))
+            .map(|r| &r.def)
+            .collect();
+        let hl_key = (
+            lib.rules_generation,
+            active.clone(),
+            Arc::as_ptr(&dataset) as usize,
+        );
+        if self.highlighter_key.as_ref() != Some(&hl_key) {
+            self.highlighter = Arc::new(Highlighter::new(
+                active_sets.iter().copied(),
+                dataset.column_names(),
+            ));
+            self.highlighter_key = Some(hl_key);
+        }
+        let filter_rules: Vec<RuleDef> = active_sets
+            .iter()
+            .flat_map(|s| s.rules.iter())
+            .filter(|r| r.enabled && r.action != RuleAction::Highlight)
+            .cloned()
+            .collect();
         let key = QueryKey {
-            rules_generation: lib.rules_generation,
-            rule_sets: active.clone(),
+            filter_rules: filter_rules.clone(),
             filters: self.filters.clone(),
             search: self.search.clone(),
             search_filters: self.search_filters,
@@ -266,12 +296,11 @@ impl Tab {
         };
         if self.query_key.as_ref() != Some(&key) {
             let cols = dataset.column_names();
-            let sets = lib
-                .rule_sets
-                .iter()
-                .filter(|r| active.contains(&r.def.name))
-                .map(|r| &r.def);
-            self.highlighter = Arc::new(Highlighter::new(sets, cols));
+            let filter_set = RuleSetDef {
+                rules: filter_rules,
+                ..RuleSetDef::default()
+            };
+            let filter_highlighter = Arc::new(Highlighter::new([&filter_set], cols));
             self.search_error = None;
             self.search_re = match self.search.compile() {
                 Ok(r) => r,
@@ -293,7 +322,7 @@ impl Tab {
                 })
             });
             let query = Query {
-                highlighter: Arc::clone(&self.highlighter),
+                highlighter: filter_highlighter,
                 filters,
                 search: self.search_re.clone(),
                 search_filters: self.search_filters,
@@ -325,6 +354,10 @@ impl Tab {
                 self.frozen_len = Some(self.result.len(&dataset));
             }
         } else if result.query_id == self.query_id {
+            if !self.tail && !self.result.complete {
+                // still computing the rows of a new query: the paused count follows it
+                self.frozen_len = Some(result.len(&dataset));
+            }
             self.result = result;
         }
 
@@ -438,12 +471,20 @@ impl Tab {
         lib.default_rule_sets(&profiles)
     }
 
+    /// `true` while the rows for the current filter/search/sort are still being computed.
+    pub fn is_busy(&self) -> bool {
+        self.data
+            .as_ref()
+            .is_some_and(|d| d.worker.result().query_id != self.query_id || !self.result.complete)
+    }
+
     /// Number of rows shown (respects a paused tail).
     pub fn row_count(&self) -> u64 {
         let Some(ds) = self.dataset() else { return 0 };
         let n = self.result.len(ds);
         match (self.tail, self.frozen_len) {
-            (false, Some(f)) => n.min(f),
+            // sorted views insert new rows anywhere, so a frozen count makes no sense there
+            (false, Some(f)) if self.sort.is_none() => n.min(f),
             _ => n,
         }
     }
@@ -580,21 +621,49 @@ impl Tab {
         }
     }
 
-    /// View positions of all bookmarks that are visible, sorted.
+    /// View positions of all bookmarks that are visible, sorted (cached).
     pub fn bookmark_positions(&self) -> Vec<u64> {
         let Some(ds) = self.dataset() else {
             return Vec::new();
         };
-        let mut v: Vec<u64> = self
+        if self.bookmarks.is_empty() {
+            return Vec::new();
+        }
+        let key: BookmarkKey = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            self.bookmarks.hash(&mut h);
+            (
+                Arc::as_ptr(&self.result) as usize,
+                ds.len(),
+                ds.generation(),
+                h.finish(),
+            )
+        };
+        if let Some((k, v)) = &*self.bookmark_cache.borrow()
+            && *k == key
+        {
+            return v.clone();
+        }
+        let refs: Vec<RowRef> = self
             .bookmarks
             .iter()
             .filter_map(|(m, line)| {
                 let member = ds.members().get(*m)?;
-                let record = member.records.record_of_line(*line);
-                self.result.position_of(ds, RowRef { member: *m, record })
+                Some(RowRef {
+                    member: *m,
+                    record: member.records.record_of_line(*line),
+                })
             })
             .collect();
+        let mut v: Vec<u64> = self
+            .result
+            .positions_of(ds, &refs)
+            .into_iter()
+            .flatten()
+            .collect();
         v.sort_unstable();
+        *self.bookmark_cache.borrow_mut() = Some((key, v.clone()));
         v
     }
 
