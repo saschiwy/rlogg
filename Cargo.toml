@@ -12,6 +12,23 @@ repository = "https://github.com/saschiwy/rlogg"
 # Shared dependency versions go here and are referenced with `{ workspace = true }`.
 # Add dependencies only when a feature needs them (see AGENTS.md).
 [workspace.dependencies]
+rlogg-core = { path = "crates/rlogg-core" }
+anyhow = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+directories = "6.0"
+eframe = "0.38"
+encoding_rs = "0.8"
+globset = "0.4"
+memchr = "2.8"
+regex = "1.13"
+rfd = "0.18"
+same-file = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+tempfile = "3.27"
+thiserror = "2.0"
+toml = "1.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -21,6 +38,20 @@ all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+must_use_candidate = "allow"
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+many_single_char_names = "allow"
+match_same_arms = "allow"
+single_match_else = "allow"
+needless_pass_by_value = "allow"
+similar_names = "allow"
+items_after_statements = "allow"
 
 [profile.release]
 lto = "thin"
