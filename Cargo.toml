@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/rlogg-core", "crates/rlogg-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/saschiwy/rlogg"
+
+# Shared dependency versions go here and are referenced with `{ workspace = true }`.
+# Add dependencies only when a feature needs them (see AGENTS.md).
+[workspace.dependencies]
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

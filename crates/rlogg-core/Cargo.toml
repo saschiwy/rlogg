@@ -1,0 +1,13 @@
+[package]
+name = "rlogg-core"
+description = "GUI-independent core of rlogg: file indexing, tailing, parsing, merging, highlighting"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

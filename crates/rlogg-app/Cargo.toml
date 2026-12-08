@@ -1,0 +1,18 @@
+[package]
+name = "rlogg-app"
+description = "rlogg desktop application (egui/eframe)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "rlogg"
+path = "src/main.rs"
+
+[dependencies]
+rlogg-core = { path = "../rlogg-core" }
+
+[lints]
+workspace = true
