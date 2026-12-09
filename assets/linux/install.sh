@@ -13,6 +13,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 bin_dir="${XDG_BIN_HOME:-$HOME/.local/bin}"
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
 apps_dir="$data_dir/applications"
+meta_dir="$data_dir/metainfo"
 icons_dir="$data_dir/icons/hicolor"
 desktop_dir=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
 sizes="16 24 32 48 64 128 256 512"
@@ -24,6 +25,7 @@ refresh() {
 
 if [ "${1:-}" = "--uninstall" ]; then
     rm -f "$bin_dir/rlogg" "$apps_dir/rlogg.desktop" "$desktop_dir/rlogg.desktop"
+    rm -f "$meta_dir/io.github.saschiwy.rlogg.metainfo.xml"
     rm -f "$icons_dir/scalable/apps/rlogg.svg"
     for s in $sizes; do rm -f "$icons_dir/${s}x${s}/apps/rlogg.png"; done
     refresh
@@ -31,7 +33,8 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
-mkdir -p "$bin_dir" "$apps_dir" "$icons_dir/scalable/apps"
+mkdir -p "$bin_dir" "$apps_dir" "$meta_dir" "$icons_dir/scalable/apps"
+install -m 644 "$here/io.github.saschiwy.rlogg.metainfo.xml" "$meta_dir/"
 install -m 755 "$here/rlogg" "$bin_dir/rlogg"
 install -m 644 "$here/icons/rlogg.svg" "$icons_dir/scalable/apps/rlogg.svg"
 for s in $sizes; do

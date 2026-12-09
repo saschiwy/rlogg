@@ -71,7 +71,8 @@ jobs:
       - name: Package (tarball with install.sh)
         run: |
           mkdir -p dist/rlogg/icons
-          cp target/release/rlogg README.md LICENSE assets/linux/rlogg.desktop assets/linux/install.sh dist/rlogg/
+          cp target/release/rlogg README.md LICENSE assets/linux/rlogg.desktop assets/linux/install.sh \
+            assets/linux/io.github.saschiwy.rlogg.metainfo.xml dist/rlogg/
           cp assets/icons/rlogg.svg assets/icons/rlogg-*.png dist/rlogg/icons/
           tar -C dist -czf rlogg-linux-x86_64.tar.gz rlogg
       - uses: actions/upload-artifact@v4

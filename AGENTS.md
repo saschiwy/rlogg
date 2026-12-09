@@ -105,6 +105,14 @@ must be covered (test `crates/rlogg-app/tests/glyphs.rs`; `×` instead of `✕` 
 - One logical change per commit. Never commit `target/` or `.claude/settings.local.json`.
 - Do not push, force-push, or open PRs unless the human asks.
 
+## Releasing
+
+1. Bump `version` in the root `Cargo.toml`.
+2. Add a `<release>` entry at the top of `assets/linux/io.github.saschiwy.rlogg.metainfo.xml`
+   (a test checks that it matches the crate version); validate with
+   `appstreamcli validate --no-net assets/linux/*.metainfo.xml`.
+3. Commit, then tag `vX.Y.Z` and push the tag – the Build workflow publishes the release.
+
 ## Definition of done
 
 - fmt, clippy, tests, build green

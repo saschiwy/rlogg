@@ -1,6 +1,6 @@
 [package]
 name = "rlogg-app"
-description = "rlogg desktop application (egui/eframe)"
+description = "Modern, fast log viewer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -53,6 +53,7 @@ depends = "$auto, libxkbcommon0"
 assets = [
     ["target/release/rlogg", "usr/bin/", "755"],
     ["../../assets/linux/rlogg.desktop", "usr/share/applications/", "644"],
+    ["../../assets/linux/io.github.saschiwy.rlogg.metainfo.xml", "usr/share/metainfo/", "644"],
     ["../../assets/icons/rlogg.svg", "usr/share/icons/hicolor/scalable/apps/rlogg.svg", "644"],
     ["../../assets/icons/rlogg-16.png", "usr/share/icons/hicolor/16x16/apps/rlogg.png", "644"],
     ["../../assets/icons/rlogg-24.png", "usr/share/icons/hicolor/24x24/apps/rlogg.png", "644"],

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata: shown by GNOME Software, KDE Discover, Ubuntu App Center, Flathub -->
+<component type="desktop-application">
+  <id>io.github.saschiwy.rlogg</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>rlogg</name>
+  <summary>Modern, fast log viewer</summary>
+  <developer id="io.github.saschiwy">
+    <name>Sascha Schiwy</name>
+  </developer>
+
+  <description>
+    <p>
+      rlogg shows log files as sortable tables, follows them live and highlights what matters.
+      It stays smooth with multi-gigabyte files because only the visible lines are ever parsed.
+    </p>
+    <ul>
+      <li>Live tail that can be paused per tab, handles truncated and rotated files</li>
+      <li>Format profiles split lines into columns; Log4j, spdlog, syslog, web access logs and more are detected automatically</li>
+      <li>Sort, reorder, resize and hide columns</li>
+      <li>Highlighters: color rows or matches by text or regular expression, or use rules to hide noise</li>
+      <li>File explorer with watched folders</li>
+      <li>Open several files merged by timestamp, each with its own color</li>
+      <li>Search, column filters such as level ≥ WARN, bookmarks and a details pane for stack traces</li>
+    </ul>
+    <p>
+      Profiles and highlighters are plain TOML files that can be edited in the app with a live preview.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">rlogg.desktop</launchable>
+  <icon type="stock">rlogg</icon>
+
+  <url type="homepage">https://github.com/saschiwy/rlogg</url>
+  <url type="bugtracker">https://github.com/saschiwy/rlogg/issues</url>
+  <url type="vcs-browser">https://github.com/saschiwy/rlogg</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Two log files merged by timestamp</caption>
+      <image>https://raw.githubusercontent.com/saschiwy/rlogg/main/docs/screenshots/merged-view.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Search, column filter and sorting</caption>
+      <image>https://raw.githubusercontent.com/saschiwy/rlogg/main/docs/screenshots/search-filter.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Highlighter editor with live preview</caption>
+      <image>https://raw.githubusercontent.com/saschiwy/rlogg/main/docs/screenshots/highlighters.png</image>
+    </screenshot>
+  </screenshots>
+
+  <categories>
+    <category>System</category>
+    <category>Monitor</category>
+  </categories>
+  <keywords>
+    <keyword>log</keyword>
+    <keyword>logs</keyword>
+    <keyword>tail</keyword>
+    <keyword>viewer</keyword>
+    <keyword>syslog</keyword>
+  </keywords>
+
+  <provides>
+    <binary>rlogg</binary>
+  </provides>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#f3c3a6</color>
+    <color type="primary" scheme_preference="dark">#7a2e12</color>
+  </branding>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.2.1" date="2026-12-09">
+      <description>
+        <p>Software centers now show a description, screenshots, license and release notes.</p>
+      </description>
+    </release>
+    <release version="0.2.0" date="2026-12-09">
+      <description>
+        <p>App icon, installers and packages.</p>
+        <ul>
+          <li>New app icon</li>
+          <li>Debian package and Linux install script with menu entry and optional desktop icon</li>
+          <li>Windows installer with Start menu and desktop icon</li>
+          <li>Built-in spdlog profile; profiles can set the default column order and hidden columns</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-08">
+      <description>
+        <p>First release: live tail, profiles, highlighters, merged views, search, filters and bookmarks.</p>
+      </description>
+    </release>
+  </releases>
+</component>
