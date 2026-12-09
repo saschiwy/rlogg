@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>rlogg (16–24 px)</title>
+  <!-- simplified for tiny sizes: solid R with one highlighted line, larger corner margin -->
+  <defs>
+    <mask id="highlight" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#000"/>
+      <rect y="124" width="256" height="24" fill="#fff"/>
+    </mask>
+    <mask id="rest" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#fff"/>
+      <rect y="116" width="256" height="40" fill="#000"/>
+    </mask>
+    <g id="r">
+      <rect x="52" y="36" width="58" height="184"/>
+      <path fill-rule="evenodd" d="M106 36 H150 A58 58 0 0 1 150 152 H106 Z M106 82 H144 A13 13 0 0 1 144 108 H106 Z"/>
+      <path d="M116 146 H166 L216 220 H160 Z"/>
+    </g>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="52" fill="#1e2128"/>
+  <g mask="url(#rest)" fill="#e8692f"><use href="#r"/></g>
+  <g mask="url(#highlight)" fill="#ffffff"><use href="#r"/></g>
+</svg>

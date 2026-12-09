@@ -44,11 +44,17 @@ the background at several GB/s and only the visible rows are ever parsed.
 
 ## Installation
 
-**Prebuilt binaries:** every push to `main` builds Windows and Linux binaries – download them from
-the latest [Build run](https://github.com/saschiwy/rlogg/actions/workflows/build.yml) (section
-*Artifacts*, requires a GitHub login). Tagged versions (`v*`) are published as
-[releases](https://github.com/saschiwy/rlogg/releases). The Windows `rlogg.exe` is a single
-file without further dependencies.
+Download the files of the latest [release](https://github.com/saschiwy/rlogg/releases)
+(builds of every push to `main` are on the [Build runs](https://github.com/saschiwy/rlogg/actions/workflows/build.yml), section *Artifacts*):
+
+| System | File | Install |
+|---|---|---|
+| Windows | `rlogg-setup-<version>-x86_64.exe` | run it – per-user install without admin rights, Start menu + optional desktop icon, optional “Open with” / `.log` association, uninstall via *Apps & Features* |
+| Windows (portable) | `rlogg-windows-x86_64.zip` | unzip and start `rlogg.exe` |
+| Debian / Ubuntu | `rlogg_<version>-1_amd64.deb` | `sudo apt install ./rlogg_<version>-1_amd64.deb` – menu entry and icon |
+| other Linux | `rlogg-linux-x86_64.tar.gz` | unpack, then `./install.sh` (menu entry, no root) or `./install.sh --desktop` (also a desktop icon); `./install.sh --uninstall` removes it |
+
+The installers are not code-signed yet, so Windows SmartScreen may ask once (*More info → Run anyway*).
 
 **From source:** requires a recent stable Rust toolchain ([rustup](https://rustup.rs)).
 
@@ -64,6 +70,9 @@ On Linux you need the usual GUI development packages, e.g. on Debian/Ubuntu:
 sudo apt install libxkbcommon-dev libwayland-dev libxcb-render0-dev \
   libxcb-shape0-dev libxcb-xfixes0-dev libgtk-3-dev
 ```
+
+Packages can be built locally with `cargo deb -p rlogg-app` (Debian) and
+`iscc installer/windows/rlogg.iss` (Windows, [Inno Setup](https://jrsoftware.org/isinfo.php)).
 
 ## Usage
 

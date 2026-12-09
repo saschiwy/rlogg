@@ -7,6 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+build = "build.rs"
+
 [lib]
 path = "src/lib.rs"
 
@@ -25,9 +27,40 @@ serde.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
+
 [dev-dependencies]
 egui_kittest.workspace = true
 tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# `cargo deb -p rlogg-app` builds a Debian package with menu entry and icons
+[package.metadata.deb]
+name = "rlogg"
+maintainer = "rlogg maintainers <rlogg@users.noreply.github.com>"
+copyright = "Sascha Schiwy"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Modern, fast log viewer: live tail, regex format profiles that split lines \
+into sortable table columns, configurable highlighters, a file explorer and \
+views that merge several log files by timestamp. Handles multi-GB files."""
+section = "utils"
+priority = "optional"
+depends = "$auto, libxkbcommon0"
+assets = [
+    ["target/release/rlogg", "usr/bin/", "755"],
+    ["../../assets/linux/rlogg.desktop", "usr/share/applications/", "644"],
+    ["../../assets/icons/rlogg.svg", "usr/share/icons/hicolor/scalable/apps/rlogg.svg", "644"],
+    ["../../assets/icons/rlogg-16.png", "usr/share/icons/hicolor/16x16/apps/rlogg.png", "644"],
+    ["../../assets/icons/rlogg-24.png", "usr/share/icons/hicolor/24x24/apps/rlogg.png", "644"],
+    ["../../assets/icons/rlogg-32.png", "usr/share/icons/hicolor/32x32/apps/rlogg.png", "644"],
+    ["../../assets/icons/rlogg-48.png", "usr/share/icons/hicolor/48x48/apps/rlogg.png", "644"],
+    ["../../assets/icons/rlogg-64.png", "usr/share/icons/hicolor/64x64/apps/rlogg.png", "644"],
+    ["../../assets/icons/rlogg-128.png", "usr/share/icons/hicolor/128x128/apps/rlogg.png", "644"],
+    ["../../assets/icons/rlogg-256.png", "usr/share/icons/hicolor/256x256/apps/rlogg.png", "644"],
+    ["../../assets/icons/rlogg-512.png", "usr/share/icons/hicolor/512x512/apps/rlogg.png", "644"],
+    ["../../README.md", "usr/share/doc/rlogg/README.md", "644"],
+]

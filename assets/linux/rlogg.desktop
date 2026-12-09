@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=rlogg
+GenericName=Log Viewer
+Comment=Modern, fast log viewer with tail, highlighting and merged views
+Exec=rlogg %F
+Icon=rlogg
+Terminal=false
+Categories=System;Monitor;
+Keywords=log;logs;tail;viewer;syslog;journal;
+MimeType=text/plain;text/x-log;
+StartupWMClass=rlogg
+StartupNotify=true

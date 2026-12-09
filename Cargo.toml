@@ -14,6 +14,7 @@ repository = "https://github.com/saschiwy/rlogg"
 [workspace.dependencies]
 rlogg-core = { path = "crates/rlogg-core" }
 anyhow = "1.0"
+winresource = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 directories = "6.0"
 eframe = { version = "0.38", features = ["glow"] }

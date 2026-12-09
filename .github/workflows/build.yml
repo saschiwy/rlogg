@@ -26,16 +26,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release -p rlogg-app
-      - name: Package
+      - name: Package (portable zip)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory dist | Out-Null
-          Copy-Item target/release/rlogg.exe, README.md, LICENSE dist/
-          Compress-Archive -Path dist/* -DestinationPath rlogg-windows-x86_64.zip
+          New-Item -ItemType Directory portable | Out-Null
+          Copy-Item target/release/rlogg.exe, README.md, LICENSE portable/
+          Compress-Archive -Path portable/* -DestinationPath rlogg-windows-x86_64.zip
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\windows\rlogg.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item dist\rlogg-setup-*.exe .
       - uses: actions/upload-artifact@v4
         with:
           name: rlogg-windows-x86_64
-          path: rlogg-windows-x86_64.zip
+          path: |
+            rlogg-windows-x86_64.zip
+            rlogg-setup-*.exe
 
   linux:
     # older Ubuntu = older glibc, so the binary runs on more distributions
@@ -49,17 +59,27 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev libgtk-3-dev
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
       - name: Build
         run: cargo build --release -p rlogg-app
-      - name: Package
+      - name: Debian package
         run: |
-          mkdir -p dist/rlogg
-          cp target/release/rlogg README.md LICENSE dist/rlogg/
+          cargo deb -p rlogg-app --no-build
+          cp target/debian/*.deb .
+      - name: Package (tarball with install.sh)
+        run: |
+          mkdir -p dist/rlogg/icons
+          cp target/release/rlogg README.md LICENSE assets/linux/rlogg.desktop assets/linux/install.sh dist/rlogg/
+          cp assets/icons/rlogg.svg assets/icons/rlogg-*.png dist/rlogg/icons/
           tar -C dist -czf rlogg-linux-x86_64.tar.gz rlogg
       - uses: actions/upload-artifact@v4
         with:
           name: rlogg-linux-x86_64
-          path: rlogg-linux-x86_64.tar.gz
+          path: |
+            rlogg-linux-x86_64.tar.gz
+            *.deb
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -74,6 +94,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
+            rlogg-setup-*.exe
             rlogg-windows-x86_64.zip
+            *.deb
             rlogg-linux-x86_64.tar.gz
           generate_release_notes: true

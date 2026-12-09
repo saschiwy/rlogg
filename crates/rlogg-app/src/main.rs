@@ -8,6 +8,12 @@
 
 use std::path::PathBuf;
 
+/// Window and taskbar icon.
+fn icon() -> std::sync::Arc<eframe::egui::IconData> {
+    let png = include_bytes!("../../../assets/icons/rlogg-256.png");
+    std::sync::Arc::new(eframe::icon_data::from_png_bytes(png).unwrap_or_default())
+}
+
 fn options(renderer: eframe::Renderer) -> eframe::NativeOptions {
     eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
@@ -15,7 +21,8 @@ fn options(renderer: eframe::Renderer) -> eframe::NativeOptions {
             .with_app_id("rlogg")
             .with_inner_size([1400.0, 860.0])
             .with_min_inner_size([640.0, 400.0])
-            .with_drag_and_drop(true),
+            .with_drag_and_drop(true)
+            .with_icon(icon()),
         renderer,
         ..Default::default()
     }
