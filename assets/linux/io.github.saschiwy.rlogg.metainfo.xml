@@ -84,6 +84,16 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.3.0" date="2026-12-16">
+      <description>
+        <p>Streams: show the live output of any command as a log.</p>
+        <ul>
+          <li>Stream definitions in the streams folder start a command and show its output live</li>
+          <li>Follow the systemd journal or connect custom log receivers through a small bridge program</li>
+          <li>Streams merge with log files and use the same profiles, highlighters and filters</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-09">
       <description>
         <p>Software centers now show a description, screenshots, license and release notes.</p>

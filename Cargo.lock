@@ -3050,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "rlogg-app"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "eframe",
@@ -3068,7 +3068,7 @@ dependencies = [
 
 [[package]]
 name = "rlogg-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "directories",
