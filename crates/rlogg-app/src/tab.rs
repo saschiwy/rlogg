@@ -386,7 +386,11 @@ impl Tab {
         let waited = self.created.elapsed() > Duration::from_secs(3);
         let ready = self.sources.iter().all(|s| {
             let i = s.info();
-            i.initial_done || i.lines >= 200 || i.error.is_some() || waited
+            match s.stream_def() {
+                // a stream is never "done"; wait for some output unless the profile is given
+                Some(def) => def.profile.is_some() || i.lines >= 50 || i.error.is_some() || waited,
+                None => i.initial_done || i.lines >= 200 || i.error.is_some() || waited,
+            }
         });
         if !ready {
             return;
@@ -398,6 +402,14 @@ impl Tab {
                 .profile_choice
                 .as_deref()
                 .and_then(|n| lib.profile(n))
+                .or_else(|| {
+                    let name = s.stream_def()?.profile?;
+                    let p = lib.profile(&name);
+                    if p.is_none() {
+                        tracing::warn!("stream {}: unknown profile {name:?}", s.name());
+                    }
+                    p
+                })
                 .unwrap_or_else(|| {
                     let sample = s.read_lines(0, 100);
                     detect_profile(&lib.profiles, &s.name(), &sample)

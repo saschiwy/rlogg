@@ -105,3 +105,79 @@ fn open_file_toggle_tail_details_and_tail_updates() {
     // "line 1", "line 10".."line 19", "line 100".."line 199"
     assert_eq!(h.state_mut().tabs_mut()[0].result.hits.len(), 111);
 }
+
+#[test]
+fn stream_opens_from_explorer_and_stops_with_its_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ConfigPaths {
+        root: dir.path().join("config"),
+    };
+    let streams = config.streams_dir();
+    std::fs::create_dir_all(&streams).unwrap();
+    let line = |i: u32| format!("2026-12-16T10:00:0{i}.000+01:00 box app[7]: message {i}");
+    #[cfg(windows)]
+    let (command, args) = (
+        "cmd",
+        vec![
+            "/C".to_string(),
+            format!("echo {}& echo {}& echo {}", line(1), line(2), line(3)),
+        ],
+    );
+    #[cfg(not(windows))]
+    let (command, args) = (
+        "sh",
+        vec![
+            "-c".to_string(),
+            format!("printf '{}\\n{}\\n{}\\n'", line(1), line(2), line(3)),
+        ],
+    );
+    let def = rlogg_core::stream::StreamDef {
+        name: "Test stream".into(),
+        command: command.into(),
+        args,
+        profile: Some("Syslog ISO".into()),
+        ..Default::default()
+    };
+    rlogg_core::config::save_toml(&streams.join("test.toml"), &def).unwrap();
+    let spool = dir.path().join("spool");
+    let spool_dir = spool.clone();
+
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1200.0, 800.0))
+        .with_accessibility_check(false)
+        .build_eframe(move |cc| {
+            let mut app = RloggApp::with_config(cc, Vec::new(), config);
+            app.library_mut().spool_dir = spool_dir;
+            app
+        });
+    h.run_steps(2);
+    h.get_by_label("Test stream").click();
+    settle(&mut h, |app| {
+        app.tabs_mut()
+            .first()
+            .is_some_and(|t| t.dataset().is_some() && t.row_count() == 3)
+    });
+    {
+        let tab = &mut h.state_mut().tabs_mut()[0];
+        assert_eq!(tab.title(), "Test stream");
+        let names = tab.dataset().unwrap().column_names().to_vec();
+        assert_eq!(names, ["line", "time", "host", "process", "pid", "message"]);
+    }
+    let spool_file = h.state_mut().tabs_mut()[0].sources[0].path().to_path_buf();
+    assert!(spool_file.starts_with(&spool));
+
+    // closing the tab drops the source: the spool file goes away
+    h.state_mut().tabs_mut().clear();
+    let start = Instant::now();
+    while spool_file.exists() {
+        h.step();
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "spool not removed"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // the stream is not added to "Opened files"
+    h.run_steps(2);
+    assert!(h.query_by_label("Opened files").is_none());
+}

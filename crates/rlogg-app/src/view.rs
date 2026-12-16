@@ -487,6 +487,11 @@ fn search_bar(ui: &mut Ui, tab: &mut Tab, pal: &Palette, search_id: Id, filter_o
     ui.data_mut(|d| d.insert_temp(filter_open_id, open));
 }
 
+fn stderr_text(st: &rlogg_core::stream::StreamStatus) -> String {
+    let lines: Vec<&str> = st.stderr.iter().map(String::as_str).collect();
+    format!("stderr (last lines):\n{}", lines.join("\n"))
+}
+
 fn status_bar(ui: &mut Ui, tab: &mut Tab, pal: &Palette) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 14.0;
@@ -495,7 +500,16 @@ fn status_bar(ui: &mut Ui, tab: &mut Tab, pal: &Palette) {
         let bytes: u64 = infos.iter().map(|i| i.total_bytes).sum();
         let lines: u64 = infos.iter().map(|i| i.lines).sum();
         if tab.sources.len() == 1 {
-            ui.label(small(tab.sources[0].path().display().to_string()));
+            let s = &tab.sources[0];
+            match s.stream_def() {
+                Some(def) => {
+                    ui.label(small(format!("stream: {}", def.command_line())))
+                        .on_hover_text(format!("output spooled to {}", s.path().display()));
+                }
+                None => {
+                    ui.label(small(s.path().display().to_string()));
+                }
+            }
         } else {
             ui.label(small(format!("{} files merged by time", tab.sources.len())));
         }
@@ -537,11 +551,18 @@ fn status_bar(ui: &mut Ui, tab: &mut Tab, pal: &Palette) {
         }
         for (s, i) in tab.sources.iter().zip(&infos) {
             if let Some(e) = &i.error {
-                ui.label(
+                let r = ui.label(
                     RichText::new(format!("⚠ {}: {e}", s.name()))
                         .size(12.0)
                         .color(Color32::from_rgb(0xe5, 0x53, 0x4b)),
                 );
+                if let Some(st) = i.stream.as_ref().filter(|st| !st.stderr.is_empty()) {
+                    r.on_hover_text(stderr_text(st));
+                }
+            } else if let Some(st) = i.stream.as_ref().filter(|st| !st.stderr.is_empty()) {
+                // a running stream that writes to stderr: show it, but not as an error
+                ui.label(small(format!("{} stderr lines", st.stderr.len())))
+                    .on_hover_text(stderr_text(st));
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

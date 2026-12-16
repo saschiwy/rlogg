@@ -9,7 +9,7 @@ use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers, RichText, Ui};
 use rlogg_core::config::{self, ConfigPaths, Session, Theme};
 
 use crate::editors::{ProfileChange, ProfilesEditor, RulesEditor};
-use crate::explorer::{Explorer, ExplorerAction};
+use crate::explorer::{Explorer, ExplorerAction, StreamItem, StreamList};
 use crate::library::Library;
 use crate::tab::Tab;
 use crate::theme::{self, Palette};
@@ -137,9 +137,11 @@ impl RloggApp {
         }
     }
 
-    /// Open one file (focus an existing tab showing exactly this file).
+    /// Open one file or stream (focus an existing tab showing exactly this one).
     pub fn open_file(&mut self, path: PathBuf) {
-        self.explorer.add_file(path.clone());
+        if !self.lib.is_stream(&path) {
+            self.explorer.add_file(path.clone());
+        }
         if let Some(i) = self.tabs.iter().position(|t| t.files == [path.clone()]) {
             self.active = i;
             return;
@@ -223,7 +225,11 @@ impl RloggApp {
                     self.close_tab(self.active);
                     ui.close();
                 }
-                if ui.button("Reload file").clicked() {
+                if ui
+                    .button("Reload file")
+                    .on_hover_text("Streams restart their command")
+                    .clicked()
+                {
                     if let Some(t) = self.tabs.get(self.active) {
                         for s in &t.sources {
                             s.reload();
@@ -271,6 +277,14 @@ impl RloggApp {
                 if ui.button("Open config folder").clicked() {
                     let path = self.lib.paths.root.clone();
                     if let Err(e) = open_in_os(&path) {
+                        self.notify(format!("Cannot open {}: {e}", path.display()));
+                    }
+                    ui.close();
+                }
+                if ui.button("Open streams folder").clicked() {
+                    let path = self.lib.paths.streams_dir();
+                    if let Err(e) = std::fs::create_dir_all(&path).and_then(|()| open_in_os(&path))
+                    {
                         self.notify(format!("Cannot open {}: {e}", path.display()));
                     }
                     ui.close();
@@ -535,8 +549,9 @@ impl eframe::App for RloggApp {
         }
         let pal = theme::palette(self.lib.settings.theme);
 
-        if self.lib.poll_changes() {
-            for t in &mut self.tabs {
+        let changes = self.lib.poll_changes();
+        for t in &mut self.tabs {
+            if changes.profiles || t.files.iter().any(|f| changes.streams.contains(f)) {
                 t.reset_data();
             }
         }
@@ -583,11 +598,29 @@ impl eframe::App for RloggApp {
                 .iter()
                 .flat_map(|t| t.files.iter().cloned())
                 .collect();
+            let items: Vec<StreamItem> = self
+                .lib
+                .streams
+                .iter()
+                .map(|e| StreamItem {
+                    path: e.path.clone(),
+                    name: e.def.name.clone(),
+                    description: e.def.description.clone(),
+                    command_line: e.def.command_line(),
+                    status: self.lib.open_stream(&e.path).map(|s| s.info().error),
+                })
+                .collect();
+            let streams_dir = self.lib.paths.streams_dir();
+            let streams = StreamList {
+                items: &items,
+                errors: &self.lib.stream_errors,
+                dir: &streams_dir,
+            };
             let actions = egui::Panel::left("explorer")
                 .resizable(true)
                 .default_size(270.0)
                 .min_size(160.0)
-                .show(ui, |ui| self.explorer.show(ui, &pal, &open))
+                .show(ui, |ui| self.explorer.show(ui, &pal, &open, &streams))
                 .inner;
             for a in actions {
                 match a {
@@ -595,6 +628,16 @@ impl eframe::App for RloggApp {
                     ExplorerAction::OpenTogether(files) => self.open_together(files),
                     ExplorerAction::OpenFilesDialog => self.open_files_dialog(),
                     ExplorerAction::AddFolderDialog => self.add_folder_dialog(),
+                    ExplorerAction::RestartStream(p) => {
+                        if let Some(s) = self.lib.open_stream(&p) {
+                            s.reload();
+                        }
+                    }
+                    ExplorerAction::OpenInOs(p) => {
+                        if let Err(e) = open_in_os(&p) {
+                            self.notify(format!("Cannot open {}: {e}", p.display()));
+                        }
+                    }
                 }
             }
         }
@@ -681,6 +724,8 @@ impl eframe::App for RloggApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save_session(true);
+        // drop the sources now so stream processes are stopped before the app exits
+        self.tabs.clear();
     }
 }
 

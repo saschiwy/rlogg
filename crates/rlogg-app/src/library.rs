@@ -11,6 +11,7 @@ use rlogg_core::highlight::RuleSetDef;
 use rlogg_core::profile::{Profile, ProfileDef, compiled_builtins};
 use rlogg_core::records::RecordIndex;
 use rlogg_core::source::{Source, SourceOptions};
+use rlogg_core::stream::{self, StreamDef};
 
 /// A rule set with its file.
 #[derive(Debug, Clone)]
@@ -28,7 +29,23 @@ pub struct ProfileEntry {
     pub path: PathBuf,
 }
 
-/// Settings, profiles, rule sets and the source registry.
+/// A stream definition with its file. The file path identifies the stream in tabs and sessions.
+#[derive(Debug, Clone)]
+pub struct StreamEntry {
+    pub def: StreamDef,
+    pub path: PathBuf,
+}
+
+/// What [`Library::poll_changes`] reloaded.
+#[derive(Debug, Default)]
+pub struct Changes {
+    /// Profiles changed: every tab must rebuild its data.
+    pub profiles: bool,
+    /// Stream definitions that changed (tabs showing them rebuild).
+    pub streams: Vec<PathBuf>,
+}
+
+/// Settings, profiles, rule sets, streams and the source registry.
 pub struct Library {
     pub paths: ConfigPaths,
     pub settings: Settings,
@@ -42,11 +59,16 @@ pub struct Library {
     pub rules_generation: u64,
     /// Incremented whenever profiles change.
     pub profiles_generation: u64,
+    pub streams: Vec<StreamEntry>,
+    pub stream_errors: Vec<String>,
+    /// Where stream output is spooled.
+    pub spool_dir: PathBuf,
     sources: HashMap<PathBuf, Weak<Source>>,
     records: HashMap<(u64, usize), Weak<RecordIndex>>,
     notifier: Notifier,
     fp_profiles: u64,
     fp_rules: u64,
+    fp_streams: u64,
     last_check: Instant,
 }
 
@@ -66,15 +88,20 @@ impl Library {
             rule_errors: Vec::new(),
             rules_generation: 1,
             profiles_generation: 1,
+            streams: Vec::new(),
+            stream_errors: Vec::new(),
+            spool_dir: stream::default_spool_dir(),
             sources: HashMap::new(),
             records: HashMap::new(),
             notifier,
             fp_profiles: 0,
             fp_rules: 0,
+            fp_streams: 0,
             last_check: Instant::now(),
         };
         lib.reload_profiles();
         lib.reload_rules();
+        lib.reload_streams();
         lib
     }
 
@@ -82,7 +109,7 @@ impl Library {
         Arc::clone(&self.notifier)
     }
 
-    /// Get or open a source for `path`.
+    /// Get or open a source for `path` (a log file or a stream definition file).
     pub fn source(&mut self, path: &Path) -> Arc<Source> {
         if let Some(s) = self.sources.get(path).and_then(Weak::upgrade) {
             return s;
@@ -91,9 +118,69 @@ impl Library {
             poll_interval: Duration::from_millis(self.settings.poll_interval_ms.max(20)),
             encoding: None,
         };
-        let s = Source::open(path, opts, self.notifier());
+        let s = if self.is_stream(path) {
+            Source::open_stream(
+                self.stream_def(path),
+                path.parent().map(Path::to_path_buf),
+                &self.spool_dir,
+                opts,
+                self.notifier(),
+            )
+        } else {
+            Source::open(path, opts, self.notifier())
+        };
         self.sources.insert(path.to_path_buf(), Arc::downgrade(&s));
         s
+    }
+
+    /// `true` if `path` refers to a stream definition.
+    pub fn is_stream(&self, path: &Path) -> bool {
+        self.paths.is_stream_path(path)
+    }
+
+    /// The definition of the stream at `path`. A missing or broken file yields a stream
+    /// without a command, which reports the problem when started.
+    fn stream_def(&self, path: &Path) -> StreamDef {
+        if let Some(e) = self.streams.iter().find(|e| e.path == path) {
+            return e.def.clone();
+        }
+        let mut def: StreamDef = config::load_toml(path).unwrap_or_default();
+        if def.name.trim().is_empty() {
+            def.name = config::stream_name_from_path(path);
+        }
+        def
+    }
+
+    /// The open source of a stream, if any.
+    pub fn open_stream(&self, path: &Path) -> Option<Arc<Source>> {
+        self.sources.get(path).and_then(Weak::upgrade)
+    }
+
+    /// Reload stream definitions; open streams pick up changes (and restart).
+    /// Returns the paths of changed definitions.
+    pub fn reload_streams(&mut self) -> Vec<PathBuf> {
+        let (loaded, errors) = config::load_streams(&self.paths);
+        let fresh: Vec<StreamEntry> = loaded
+            .into_iter()
+            .map(|l| StreamEntry {
+                def: l.item,
+                path: l.path,
+            })
+            .collect();
+        let mut changed = Vec::new();
+        for e in &fresh {
+            let old = self.streams.iter().find(|o| o.path == e.path);
+            if old.is_some_and(|o| o.def != e.def) {
+                changed.push(e.path.clone());
+                if let Some(s) = self.open_stream(&e.path) {
+                    s.update_stream(e.def.clone());
+                }
+            }
+        }
+        self.streams = fresh;
+        self.stream_errors = errors;
+        self.fp_streams = config::dir_fingerprint(&self.paths.streams_dir());
+        changed
     }
 
     /// Get or create the record index of `source` under `profile`.
@@ -172,23 +259,26 @@ impl Library {
     }
 
     /// Hot reload: check the config directories every two seconds.
-    /// Returns `true` if profiles changed.
-    pub fn poll_changes(&mut self) -> bool {
+    pub fn poll_changes(&mut self) -> Changes {
+        let mut changes = Changes::default();
         if self.last_check.elapsed() < Duration::from_secs(2) {
-            return false;
+            return changes;
         }
         self.last_check = Instant::now();
-        let mut profiles_changed = false;
         if config::dir_fingerprint(&self.paths.profiles_dir()) != self.fp_profiles {
             tracing::info!("profiles changed on disk, reloading");
             self.reload_profiles();
-            profiles_changed = true;
+            changes.profiles = true;
         }
         if config::dir_fingerprint(&self.paths.rules_dir()) != self.fp_rules {
             tracing::info!("rule sets changed on disk, reloading");
             self.reload_rules();
         }
-        profiles_changed
+        if config::dir_fingerprint(&self.paths.streams_dir()) != self.fp_streams {
+            tracing::info!("streams changed on disk, reloading");
+            changes.streams = self.reload_streams();
+        }
+        changes
     }
 
     /// Save rule set `i` to its file (creating one if needed).

@@ -1,4 +1,4 @@
-//! File explorer side panel: watched folders and individually opened files.
+//! File explorer side panel: watched folders, individually opened files and streams.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -73,6 +73,28 @@ pub enum ExplorerAction {
     OpenTogether(Vec<PathBuf>),
     OpenFilesDialog,
     AddFolderDialog,
+    /// Restart the process of an open stream.
+    RestartStream(PathBuf),
+    /// Open a file or folder with the OS (e.g. to edit a stream definition).
+    OpenInOs(PathBuf),
+}
+
+/// A stream as listed in the explorer.
+pub struct StreamItem {
+    /// Definition file (identifies the stream).
+    pub path: PathBuf,
+    pub name: String,
+    pub description: String,
+    pub command_line: String,
+    /// `None` = not open; else the problem text if it is not live.
+    pub status: Option<Option<String>>,
+}
+
+/// Streams shown in the explorer.
+pub struct StreamList<'a> {
+    pub items: &'a [StreamItem],
+    pub errors: &'a [String],
+    pub dir: &'a Path,
 }
 
 /// Explorer state.
@@ -129,6 +151,7 @@ impl Explorer {
         ui: &mut Ui,
         pal: &Palette,
         open_files: &HashSet<PathBuf>,
+        streams: &StreamList<'_>,
     ) -> Vec<ExplorerAction> {
         let mut actions = Vec::new();
         ui.add_space(6.0);
@@ -206,6 +229,7 @@ impl Explorer {
                                     &name,
                                     size,
                                     open_files.contains(f),
+                                    None,
                                     pal,
                                     &mut actions,
                                 );
@@ -261,6 +285,7 @@ impl Explorer {
                                             &name,
                                             Some(e.size),
                                             open_files.contains(&e.path),
+                                            None,
                                             pal,
                                             &mut actions,
                                         );
@@ -340,6 +365,7 @@ impl Explorer {
                     self.editing = None;
                     self.scanner.set_folders(&self.folders);
                 }
+                self.streams_section(ui, pal, open_files, streams, &matches, &mut actions);
             });
 
         if checked_count > 0 {
@@ -371,6 +397,86 @@ impl Explorer {
     }
 }
 
+impl Explorer {
+    fn streams_section(
+        &mut self,
+        ui: &mut Ui,
+        pal: &Palette,
+        open_files: &HashSet<PathBuf>,
+        streams: &StreamList<'_>,
+        matches: &dyn Fn(&Path) -> bool,
+        actions: &mut Vec<ExplorerAction>,
+    ) {
+        if streams.items.is_empty() && streams.errors.is_empty() {
+            return;
+        }
+        let header = egui::CollapsingHeader::new(RichText::new("⚡ Streams").strong())
+            .id_salt("streams")
+            .default_open(true)
+            .show(ui, |ui| {
+                for item in streams.items {
+                    if !matches(Path::new(&item.name)) && !matches(&item.path) {
+                        continue;
+                    }
+                    let name = match &item.status {
+                        Some(Some(_)) => format!("{} (stopped)", item.name),
+                        _ => item.name.clone(),
+                    };
+                    let mut hover = Vec::new();
+                    if !item.description.is_empty() {
+                        hover.push(item.description.clone());
+                    }
+                    hover.push(item.command_line.clone());
+                    if let Some(Some(problem)) = &item.status {
+                        hover.push(format!("⚠ {problem}"));
+                    }
+                    hover.push(item.path.display().to_string());
+                    let hover = hover.join("\n");
+                    let r = file_row(
+                        ui,
+                        &mut self.checked,
+                        &item.path,
+                        &name,
+                        None,
+                        open_files.contains(&item.path),
+                        Some(&hover),
+                        pal,
+                        actions,
+                    );
+                    r.context_menu(|ui| {
+                        if ui
+                            .add_enabled(item.status.is_some(), egui::Button::new("Restart"))
+                            .clicked()
+                        {
+                            actions.push(ExplorerAction::RestartStream(item.path.clone()));
+                            ui.close();
+                        }
+                        if ui.button("Edit definition").clicked() {
+                            actions.push(ExplorerAction::OpenInOs(item.path.clone()));
+                            ui.close();
+                        }
+                        if ui.button("Copy command line").clicked() {
+                            ui.ctx().copy_text(item.command_line.clone());
+                            ui.close();
+                        }
+                    });
+                }
+                for e in streams.errors {
+                    ui.label(RichText::new(format!("⚠ {e}")).size(12.0).color(pal.weak));
+                }
+            });
+        header
+            .header_response
+            .on_hover_text("Commands whose output is shown live")
+            .context_menu(|ui| {
+                if ui.button("Open streams folder").clicked() {
+                    actions.push(ExplorerAction::OpenInOs(streams.dir.to_path_buf()));
+                    ui.close();
+                }
+            });
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn file_row(
     ui: &mut Ui,
@@ -379,6 +485,7 @@ fn file_row(
     name: &str,
     size: Option<u64>,
     is_open: bool,
+    hover: Option<&str>,
     pal: &Palette,
     actions: &mut Vec<ExplorerAction>,
 ) -> egui::Response {
@@ -407,10 +514,15 @@ fn file_row(
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let r = ui.add(egui::Button::new(text).frame(false).truncate());
-                let r = r.on_hover_text(format!(
-                    "{}\n{}",
-                    path.display(),
-                    size.map(format_size).unwrap_or_default()
+                let r = r.on_hover_text(hover.map_or_else(
+                    || {
+                        format!(
+                            "{}\n{}",
+                            path.display(),
+                            size.map(format_size).unwrap_or_default()
+                        )
+                    },
+                    str::to_string,
                 ));
                 if r.clicked() {
                     actions.push(ExplorerAction::Open(path.to_path_buf()));

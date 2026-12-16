@@ -122,6 +122,40 @@ fn main() {
     shot(&mut h, &out, "06-light-theme");
     drop(h);
 
+    // 8: a live stream (the command prints syslog-like lines, then keeps running)
+    let streams = config.streams_dir();
+    std::fs::create_dir_all(&streams).unwrap();
+    let script = "for i in $(seq 1 60); do echo \"2026-12-16T10:$((i/60+10)):$((i%50+10)).123456+01:00 edge-01 sensor-bridge[4711]: reading $i ok, temperature 2$((i%9)).$((i%7)) C\"; done; echo '2026-12-16T10:11:01.000000+01:00 edge-01 sensor-bridge[4711]: ERROR connection to device 3 lost'; sleep 60";
+    #[cfg(windows)]
+    let (command, args) = (
+        "cmd",
+        vec![
+            "/C".to_string(),
+            "echo streams need sh for this demo".to_string(),
+        ],
+    );
+    #[cfg(not(windows))]
+    let (command, args) = ("sh", vec!["-c".to_string(), script.to_string()]);
+    let def = rlogg_core::stream::StreamDef {
+        name: "Sensor bridge".into(),
+        description: "gRPC → stdout bridge".into(),
+        command: command.into(),
+        args,
+        profile: Some("Syslog ISO".into()),
+        ..Default::default()
+    };
+    let def_path = streams.join("sensor-bridge.toml");
+    rlogg_core::config::save_toml(&def_path, &def).unwrap();
+    let mut h = harness(vec![logs.clone()], config.clone(), Theme::Dark);
+    h.state_mut().library_mut().spool_dir = tmp.path().join("spool");
+    h.state_mut().open_file(def_path);
+    settle(&mut h, |app| {
+        let i = app.active_tab();
+        app.tabs_mut()[i].row_count() >= 61
+    });
+    shot(&mut h, &out, "08-stream");
+    drop(h);
+
     // 7: welcome screen (fresh config)
     let fresh = ConfigPaths {
         root: tmp.path().join("fresh"),

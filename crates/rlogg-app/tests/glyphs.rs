@@ -12,6 +12,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("view.rs", include_str!("../src/view.rs")),
     ("filter.rs", include_str!("../../rlogg-core/src/filter.rs")),
     ("source.rs", include_str!("../../rlogg-core/src/source.rs")),
+    ("stream.rs", include_str!("../../rlogg-core/src/stream.rs")),
     (
         "dataset.rs",
         include_str!("../../rlogg-core/src/dataset.rs"),
