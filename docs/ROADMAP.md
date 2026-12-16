@@ -48,6 +48,13 @@ Agents: tick boxes when a task is done (see Definition of done in `AGENTS.md`).
 - [x] in-app profile editor with live preview
 - [x] details pane for the full record
 
+## M7 – Streams ✅
+- [x] stream definitions (`streams/*.toml`): command, args, cwd, env, profile, restart, size limit
+- [x] process feed: stdout → spool file shown as a source, stderr as status, restart, process group stop
+- [x] explorer section, restart / edit, merge with files, session restore, hot reload
+- [x] journald example (Linux), README docs
+- [ ] verified by a human with journald and a real bridge app (Linux, Windows)
+
 ## Next
 - [ ] human review on real desktops (Wayland, X11, Windows 10/11), HiDPI
 - [ ] accessibility labels for all widgets (enable kittest's accessibility check)
@@ -56,4 +63,4 @@ Agents: tick boxes when a task is done (see Definition of done in `AGENTS.md`).
 - [ ] release builds (Windows installer, Linux AppImage/tarball), app icon
 
 ## Later
-- compressed logs (.gz/.zst), JSON Lines / CSV profiles, remote sources
+- compressed logs (.gz/.zst), JSON Lines / CSV profiles (structured stream output), native remote sources

@@ -14,10 +14,13 @@ This document describes the design as implemented. Update it when the design cha
 | Sorting & column config | per-tab column layout (order, width, visibility) and sort key |
 | Multiple files, file explorer | explorer side panel: watched folders + individually opened files |
 | Single or combined view | a tab shows one source or several merged by timestamp |
+| Live sources (journald, custom receivers) | streams: an external command's stdout is spooled to a file and shown as a source |
 
 ## Domain terms
 
 - **Source** – one log file: path, open handle, encoding, `LineIndex`, tail state.
+- **Stream** – a command (`streams/*.toml`) whose stdout is appended to a spool file; the
+  `Source` of a stream reads that file. Identified by the path of its definition file.
 - **LineIndex** – byte offsets of all line starts (8 bytes per line); extended on append,
   rebuilt on truncation, rotation or encoding change (the source *generation* increments).
 - **Profile** – a log format: name, optional file globs, a line regex with named groups,
@@ -40,6 +43,7 @@ This document describes the design as implemented. Update it when the design cha
 rlogg-core  (no GUI dependencies, fully unit tested)
   encoding   encoding detection/decoding, encoding-aware newline scanner
   source     Source + LineIndex, background indexing thread, tail (append/truncate/rotate)
+  stream     StreamDef, process feed (spawn, stdout → spool file, stderr status, restart, size limit)
   time       timestamp parsing (auto ISO-like, strftime via chrono, epoch)
   profile    ProfileDef/Profile, built-in profiles, auto-detection
   records    RecordIndex (multi-line grouping, timestamps; parallel regex scan)
@@ -85,6 +89,13 @@ rlogg-app   (egui/eframe; lib + `rlogg` binary)
 - Sources and record indexes are shared between tabs through the `Library` registry.
 - A tab's row list holds packed `(member, record)` references (8 bytes each); filtering,
   sorting and merging never copy text. Search hits are view positions.
+- **Streams**: a feed thread starts the process and appends its stdout to a spool file in the OS
+  cache dir; a helper thread reads the pipe so a stop never hangs on it. The stream's `Source`
+  tails the spool like any file. Rewrites of the spool (restart with fresh output, dropping old
+  output above `max_size_mb`) raise the source's reset flag, which re-indexes and increments the
+  generation. Dropping the last `Arc<Source>` kills the process (on Unix its whole process group)
+  and removes the spool. Tabs, sessions and bookmarks refer to a stream by the path of its
+  definition file, so they need no special cases (`Library::source` decides file vs. stream).
 - **Tail**: the source thread polls the handle's size (default every 250 ms) and the path's
   identity (every second). Appends extend the index; workers pick up new records incrementally.
   A paused tab freezes its visible row count.
@@ -99,7 +110,7 @@ bookmark markers. Column headers handle sort clicks, drag-to-reorder, resize and
 ## Configuration
 
 TOML files in the OS config dir (`directories` crate), overridable with `RLOGG_CONFIG_DIR`:
-`config.toml`, `profiles/*.toml`, `rules/*.toml`, `session.toml`. The app polls directory
+`config.toml`, `profiles/*.toml`, `rules/*.toml`, `streams/*.toml`, `session.toml`. The app polls directory
 fingerprints every two seconds and reloads changed profiles and rule sets. All config structs use
 `#[serde(default)]` so missing or unknown fields never break loading. The README's TOML
 examples are parsed by a unit test.
@@ -118,6 +129,7 @@ examples are parsed by a unit test.
 | D8 | Tail by polling instead of file-system events | reliable for appends on Windows and network shares, simple; cost is negligible |
 | D9 | Own table widget instead of `egui_extras` | f64 scrolling for 50 M+ rows, column drag & drop, scrollbar markers |
 | D10 | Bundled fonts only (+ Hack as proportional fallback), glyph coverage test | identical look on all platforms, no "tofu" boxes |
+| D11 | Live sources as external commands (stdout spooled to a file), no plugin API | any source (journald, gRPC/MQTT receivers, docker) without new dependencies, a stable ABI or `unsafe`; the spool reuses index, tail and bounded memory; a bridge can be written in any language |
 
 ## Known limitations
 
@@ -129,5 +141,6 @@ examples are parsed by a unit test.
 
 ## Out of scope for v1
 
-Remote sources (SSH, journald, Docker), compressed files (.gz/.zst), JSON/CSV profiles,
-plugins, editing log files.
+Native remote sources (SSH, structured journald fields), compressed files (.gz/.zst), JSON/CSV
+profiles, plugins, editing log files. Streams (D11) cover journald, Docker and custom receivers
+via their command-line output.
