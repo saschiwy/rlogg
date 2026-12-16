@@ -1,6 +1,7 @@
 //! `rlogg-core` – the GUI-independent heart of rlogg.
 //!
 //! - [`source`]    – log files: line-offset index, encoding detection, tailing
+//! - [`stream`]    – live output of external processes, shown as sources
 //! - [`profile`]   – regex format profiles → columns, auto-detection
 //! - [`records`]   – multi-line record grouping and timestamps
 //! - [`merge`]     – timestamp-ordered interleaving of several sources
@@ -23,6 +24,7 @@ pub mod profile;
 pub mod records;
 pub mod rows;
 pub mod source;
+pub mod stream;
 pub mod time;
 pub mod workspace;
 

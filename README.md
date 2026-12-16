@@ -26,6 +26,9 @@ the background at several GB/s and only the visible rows are ever parsed.
   **show only** matching records. Edited in the app with live preview.
 - **File explorer** – add whole folders (watched, with glob filters like `*.log;*.txt`, optionally
   recursive) or single files; drag & drop works too.
+- **Streams** – show the live output of any command as a log: `journalctl -f`, a small bridge
+  app that receives log messages via gRPC/MQTT/serial, `docker logs -f` … Defined in a TOML file,
+  started on demand, mergeable with files, same profiles and highlighters.
 - **Single or merged view** – open one file, or tick several and open them **interleaved by
   timestamp**, with a `source` column and a color tag per file.
 - **Search & filter** – text/regex search with match navigation and markers in the scrollbar,
@@ -110,6 +113,7 @@ automatically when they change; *Tools → Open config folder* opens the directo
 config.toml        settings (theme, font size, poll interval, default folder glob)
 profiles/*.toml    your format profiles (override built-ins with the same name)
 rules/*.toml       highlighter rule sets
+streams/*.toml     streams: commands whose output is shown live
 session.toml       last workspace and tabs (written by rlogg)
 ```
 
@@ -156,6 +160,34 @@ action = "hide"                 # "highlight" (default), "hide" or "show-only"
 
 Rules are evaluated top to bottom: the first matching *row* rule colors the row, *match* rules
 color the matched text.
+
+### Streams
+
+A **stream** runs a command and shows its standard output live, like a growing log file. Each
+`streams/*.toml` file defines one; they appear in the explorer under *Streams* (*Tools → Open
+streams folder*). Click one to start it – the process stops when its last tab is closed. Streams
+can be ticked together with files for a merged view, and use profiles, highlighters, filters and
+search like any file. On Linux a *System journal* example is created on first start.
+
+```toml
+name = "Sensor bridge"
+description = "gRPC log receiver"   # optional, shown as tooltip
+command = "./sensor-bridge"         # a program in PATH, or a path (relative: to `cwd`)
+args = ["--port", "50051"]          # passed as they are, no shell
+cwd = "bridges"                     # optional, relative to the streams folder (default)
+env = { RUST_LOG = "info" }         # optional extra environment variables
+profile = "Syslog ISO"              # optional: profile for the output (default: auto-detect)
+restart = true                      # start again when the process exits (default false)
+restart_delay_ms = 2000
+max_size_mb = 512                   # output kept on disk; older output is dropped above this
+```
+
+To connect rlogg to a custom source, write a small program that receives the messages and prints
+**one line per message** to stdout, ideally starting with an ISO timestamp so streams merge with
+files (e.g. `2026-12-16T10:15:30.123+01:00 host app[42]: message`). Flush stdout after each line
+(Python: `print(..., flush=True)`). stderr is not shown in the log but in the status bar, and
+*File → Reload file* restarts the command with empty output. Output is spooled to the OS cache
+directory and deleted when the stream is closed.
 
 ## Performance
 

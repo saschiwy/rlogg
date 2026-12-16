@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::Notifier;
 use crate::encoding::{Encoding, trim_line_end};
+use crate::stream::{Feed, StreamDef, StreamStatus};
 
 /// Maximum bytes of a single line returned for display; longer lines are cut.
 pub const DISPLAY_LINE_LIMIT: usize = 32 * 1024;
@@ -128,8 +129,10 @@ pub struct SourceInfo {
     pub encoding: Encoding,
     /// `true` once the initial indexing pass has caught up with the file size.
     pub initial_done: bool,
-    /// Last error (e.g. file not found), if any.
+    /// Last error (e.g. file not found, stream process exited), if any.
     pub error: Option<String>,
+    /// Process status if this source is a stream.
+    pub stream: Option<StreamStatus>,
     /// Approximate memory used by the line index.
     pub index_memory: usize,
 }
@@ -156,12 +159,15 @@ struct State {
 }
 
 /// A log file being indexed and tailed in the background.
+///
+/// A *stream* source shows the spool file that a [`Feed`] fills with a process's output.
 pub struct Source {
     id: u64,
     path: PathBuf,
     state: RwLock<State>,
-    reset_requested: AtomicBool,
+    reset_requested: Arc<AtomicBool>,
     encoding_override: Mutex<Option<Encoding>>,
+    stream: Option<Feed>,
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -171,9 +177,42 @@ impl Source {
     ///
     /// The thread ends shortly after the last `Arc<Source>` is dropped.
     pub fn open(path: impl Into<PathBuf>, options: SourceOptions, notifier: Notifier) -> Arc<Self> {
+        Self::start(path.into(), options, notifier, None, Arc::default())
+    }
+
+    /// Run the stream `def` and show its output. The spool file is created in `spool_dir`;
+    /// `base_dir` (the directory of the definition file) resolves relative paths.
+    ///
+    /// The process is stopped and the spool file removed after the last `Arc<Source>` is
+    /// dropped.
+    pub fn open_stream(
+        def: StreamDef,
+        base_dir: Option<PathBuf>,
+        spool_dir: &Path,
+        options: SourceOptions,
+        notifier: Notifier,
+    ) -> Arc<Self> {
+        let reset = Arc::new(AtomicBool::new(false));
+        let (feed, spool) = Feed::start(
+            def,
+            base_dir,
+            spool_dir,
+            Arc::clone(&reset),
+            Arc::clone(&notifier),
+        );
+        Self::start(spool, options, notifier, Some(feed), reset)
+    }
+
+    fn start(
+        path: PathBuf,
+        options: SourceOptions,
+        notifier: Notifier,
+        stream: Option<Feed>,
+        reset_requested: Arc<AtomicBool>,
+    ) -> Arc<Self> {
         let source = Arc::new(Source {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            path: path.into(),
+            path,
             state: RwLock::new(State {
                 file: None,
                 encoding: options.encoding.unwrap_or_default(),
@@ -183,8 +222,9 @@ impl Source {
                 initial_done: false,
                 error: None,
             }),
-            reset_requested: AtomicBool::new(false),
+            reset_requested,
             encoding_override: Mutex::new(options.encoding),
+            stream,
         });
         let weak = Arc::downgrade(&source);
         let poll = options.poll_interval;
@@ -200,22 +240,42 @@ impl Source {
         self.id
     }
 
-    /// Path of the file.
+    /// Path of the file (the spool file for a stream).
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// File name for display.
+    /// File name (or stream name) for display.
     pub fn name(&self) -> String {
+        if let Some(f) = &self.stream {
+            return f.def().name;
+        }
         self.path.file_name().map_or_else(
             || self.path.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         )
     }
 
+    /// The stream definition, if this source is a stream.
+    pub fn stream_def(&self) -> Option<StreamDef> {
+        self.stream.as_ref().map(Feed::def)
+    }
+
+    /// Use a changed stream definition (restarts the process if it differs).
+    pub fn update_stream(&self, def: StreamDef) {
+        if let Some(f) = &self.stream {
+            f.update(def);
+        }
+    }
+
     /// Current state snapshot.
     pub fn info(&self) -> SourceInfo {
+        let stream = self.stream.as_ref().map(Feed::status);
         let s = self.read_state();
+        let error = s
+            .error
+            .clone()
+            .or_else(|| stream.as_ref().and_then(StreamStatus::problem));
         SourceInfo {
             generation: s.generation,
             lines: s.index.len(),
@@ -224,7 +284,8 @@ impl Source {
             total_bytes: s.total_bytes,
             encoding: s.encoding,
             initial_done: s.initial_done,
-            error: s.error.clone(),
+            error,
+            stream,
             index_memory: s.index.memory_bytes(),
         }
     }
@@ -250,9 +311,12 @@ impl Source {
         *self.encoding_override.lock().expect("lock")
     }
 
-    /// Re-read the file from scratch.
+    /// Re-read the file from scratch; a stream restarts its process with empty output.
     pub fn reload(&self) {
-        self.reset_requested.store(true, Ordering::Release);
+        match &self.stream {
+            Some(f) => f.restart(),
+            None => self.reset_requested.store(true, Ordering::Release),
+        }
     }
 
     fn read_state(&self) -> std::sync::RwLockReadGuard<'_, State> {

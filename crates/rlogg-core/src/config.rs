@@ -6,6 +6,7 @@
 //! config.toml        settings
 //! profiles/*.toml    user format profiles
 //! rules/*.toml       highlighter rule sets
+//! streams/*.toml     streams: commands whose output is shown live
 //! session.toml       last workspace, tabs and layouts (written by the app)
 //! ```
 //!
@@ -22,6 +23,7 @@ use crate::encoding::Encoding;
 use crate::filter::{ColumnFilter, SearchSpec};
 use crate::highlight::{RuleSetDef, default_rule_sets};
 use crate::profile::ProfileDef;
+use crate::stream::StreamDef;
 use crate::workspace::FolderDef;
 
 /// Locations of the configuration files.
@@ -60,6 +62,18 @@ impl ConfigPaths {
         self.root.join("rules")
     }
 
+    /// Streams directory.
+    pub fn streams_dir(&self) -> PathBuf {
+        self.root.join("streams")
+    }
+
+    /// `true` if `path` is a stream definition in the streams directory. Tabs and sessions
+    /// refer to streams by this path.
+    pub fn is_stream_path(&self, path: &Path) -> bool {
+        path.extension().is_some_and(|e| e == "toml")
+            && path.parent() == Some(self.streams_dir().as_path())
+    }
+
     /// Session file.
     pub fn session_file(&self) -> PathBuf {
         self.root.join("session.toml")
@@ -74,6 +88,15 @@ impl ConfigPaths {
             for set in default_rule_sets() {
                 save_toml(&rules.join(file_name_for(&set.name)), &set)?;
             }
+        }
+        let streams = self.streams_dir();
+        if !streams.exists() {
+            std::fs::create_dir_all(&streams)?;
+            #[cfg(target_os = "linux")]
+            std::fs::write(
+                streams.join("system-journal.toml"),
+                crate::stream::JOURNALD_EXAMPLE,
+            )?;
         }
         Ok(())
     }
@@ -267,6 +290,23 @@ pub fn load_rule_sets(paths: &ConfigPaths) -> (Vec<Loaded<RuleSetDef>>, Vec<Stri
     load_dir(&paths.rules_dir())
 }
 
+/// Load stream definitions. A stream without a name is named after its file.
+pub fn load_streams(paths: &ConfigPaths) -> (Vec<Loaded<StreamDef>>, Vec<String>) {
+    let (mut items, errors) = load_dir::<StreamDef>(&paths.streams_dir());
+    for l in &mut items {
+        if l.item.name.trim().is_empty() {
+            l.item.name = stream_name_from_path(&l.path);
+        }
+    }
+    (items, errors)
+}
+
+/// Fallback display name of a stream definition file.
+pub fn stream_name_from_path(path: &Path) -> String {
+    path.file_stem()
+        .map_or_else(|| "stream".into(), |s| s.to_string_lossy().into_owned())
+}
+
 /// Fingerprint of a directory's `*.toml` files (names, sizes, mtimes) for change detection.
 pub fn dir_fingerprint(dir: &Path) -> u64 {
     let mut h = DefaultHasher::new();
@@ -317,6 +357,13 @@ mod tests {
         let (sets, errors) = load_rule_sets(&paths);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(sets.len(), default_rule_sets().len());
+        let (streams, errors) = load_streams(&paths);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(streams.len(), usize::from(cfg!(target_os = "linux")));
+        for s in &streams {
+            assert!(paths.is_stream_path(&s.path));
+        }
+        assert!(!paths.is_stream_path(&paths.rules_dir().join("x.toml")));
 
         let session = Session {
             files: vec!["/var/log/syslog".into()],
@@ -357,7 +404,12 @@ mod tests {
             .collect();
         assert!(blocks.len() >= 2, "README has TOML examples");
         for block in blocks {
-            if block.contains("[[rule]]") {
+            if block.contains("command =") {
+                let def: crate::stream::StreamDef =
+                    toml::from_str(block).expect("stream example parses");
+                assert!(!def.command.is_empty(), "stream example has a command");
+                assert!(def.restart);
+            } else if block.contains("[[rule]]") {
                 let set: RuleSetDef = toml::from_str(block).expect("rule set example parses");
                 assert!(!set.rules.is_empty(), "rule set example has rules");
                 let h =
