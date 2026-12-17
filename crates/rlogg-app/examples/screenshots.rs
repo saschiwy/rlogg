@@ -125,7 +125,6 @@ fn main() {
     // 8: a live stream (the command prints syslog-like lines, then keeps running)
     let streams = config.streams_dir();
     std::fs::create_dir_all(&streams).unwrap();
-    let script = "for i in $(seq 1 60); do echo \"2026-12-16T10:$((i/60+10)):$((i%50+10)).123456+01:00 edge-01 sensor-bridge[4711]: reading $i ok, temperature 2$((i%9)).$((i%7)) C\"; done; echo '2026-12-16T10:11:01.000000+01:00 edge-01 sensor-bridge[4711]: ERROR connection to device 3 lost'; sleep 60";
     #[cfg(windows)]
     let (command, args) = (
         "cmd",
@@ -135,7 +134,10 @@ fn main() {
         ],
     );
     #[cfg(not(windows))]
-    let (command, args) = ("sh", vec!["-c".to_string(), script.to_string()]);
+    let (command, args) = {
+        let script = "for i in $(seq 1 60); do echo \"2026-12-16T10:$((i/60+10)):$((i%50+10)).123456+01:00 edge-01 sensor-bridge[4711]: reading $i ok, temperature 2$((i%9)).$((i%7)) C\"; done; echo '2026-12-16T10:11:01.000000+01:00 edge-01 sensor-bridge[4711]: ERROR connection to device 3 lost'; sleep 60";
+        ("sh", vec!["-c".to_string(), script.to_string()])
+    };
     let def = rlogg_core::stream::StreamDef {
         name: "Sensor bridge".into(),
         description: "gRPC → stdout bridge".into(),
