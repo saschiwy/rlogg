@@ -207,7 +207,7 @@ fn size_limit_drops_old_output() {
     let dir = tempfile::tempdir().unwrap();
     // ~3 MiB of numbered lines with a 1 MiB limit
     let script = if cfg!(windows) {
-        "for /L %i in (1,1,60000) do @echo line %i ................................"
+        "for /L %i in (0,1,59999) do @echo line %i ................................"
     } else {
         "i=0; while [ $i -lt 60000 ]; do echo \"line $i ................................\"; i=$((i+1)); done"
     };
